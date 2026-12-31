@@ -1,26 +1,33 @@
 package com.aisurveyagent
 
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.aisurveyagent.core.permissions.PermissionManager
+import com.aisurveyagent.core.security.SecureStorage
+import com.aisurveyagent.core.service.AgentForegroundService
+import com.aisurveyagent.core.service.AgentStateManager
 import com.aisurveyagent.ui.theme.AiSurveyAgentTheme
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    @Inject lateinit var secureStorage: SecureStorage
+    @Inject lateinit var agentStateManager: AgentStateManager
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -29,7 +36,10 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    FoundationPlaceholderScreen()
+                    Phase02CoreScreen(
+                        secureStorage = secureStorage,
+                        agentStateManager = agentStateManager
+                    )
                 }
             }
         }
@@ -37,22 +47,70 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun FoundationPlaceholderScreen() {
+fun Phase02CoreScreen(
+    secureStorage: SecureStorage,
+    agentStateManager: AgentStateManager
+) {
+    val context = LocalContext.current
+    val agentState by agentStateManager.state.collectAsState()
+    var notifGranted by remember { mutableStateOf(PermissionManager.hasNotificationPermission(context)) }
+    var overlayGranted by remember { mutableStateOf(PermissionManager.hasOverlayPermission(context)) }
+    var storageStatus by remember { mutableStateOf("Not tested yet") }
+
+    val notifLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted -> notifGranted = granted }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center,
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = "AI Survey Agent",
-            style = MaterialTheme.typography.headlineMedium
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "Phase 01: Project Foundation (v0.1.0-alpha)",
-            style = MaterialTheme.typography.bodyMedium
-        )
+        Text("AI Survey Agent — Phase 02", style = MaterialTheme.typography.headlineSmall)
+        Text("Agent State: $agentState", style = MaterialTheme.typography.titleMedium)
+
+        HorizontalDivider()
+
+        Text("Notification Permission: ${if (notifGranted) "GRANTED" else "DENIED"}")
+        if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Button(onClick = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
+                Text("Grant Notification Permission")
+            }
+        }
+
+        Text("Overlay Permission: ${if (overlayGranted) "GRANTED" else "DENIED"}")
+        Button(onClick = {
+            context.startActivity(PermissionManager.createOverlaySettingsIntent(context))
+            overlayGranted = PermissionManager.hasOverlayPermission(context)
+        }) {
+            Text("Open Overlay Settings")
+        }
+
+        HorizontalDivider()
+
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = { AgentForegroundService.startService(context) }) {
+                Text("Start Service")
+            }
+            Button(
+                onClick = { AgentForegroundService.emergencyStop(context) },
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+            ) {
+                Text("EMERGENCY STOP")
+            }
+        }
+
+        HorizontalDivider()
+
+        Button(onClick = {
+            secureStorage.putString("test_key", "AES256-OK")
+            val result = secureStorage.getString("test_key")
+            storageStatus = if (result == "AES256-OK") "Verified: $result" else "Failed"
+        }) {
+            Text("Test Keystore SecureStorage")
+        }
+        Text("SecureStorage: $storageStatus")
     }
 }
