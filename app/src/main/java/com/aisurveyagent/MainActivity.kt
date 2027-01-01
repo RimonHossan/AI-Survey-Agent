@@ -101,7 +101,7 @@ fun MainV1Dashboard(
             .navigationBarsPadding()
     ) {
         Text(
-            text = "AI Survey Agent v1.0",
+            text = "AI Survey Agent v1.2",
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
         )
@@ -144,6 +144,7 @@ private fun AgentTab(
     val lastOverlayAction by overlayActionBus.lastAction.collectAsState()
     val proposal by orchestrator.proposal.collectAsState()
 
+    var editableAnswer by remember(proposal.proposedAnswer) { mutableStateOf(proposal.proposedAnswer) }
     var apiKeyInput by remember { mutableStateOf("") }
     var apiKeySaved by remember { mutableStateOf(hybridAiRouter.hasApiKey()) }
     var spendText by remember { mutableStateOf("$${"%.4f".format(budgetGuardrail.getCurrentSpendUsd())} / $${"%.2f".format(budgetGuardrail.getDailyLimitUsd())}") }
@@ -185,11 +186,19 @@ private fun AgentTab(
 
         Text("Live Approval Pipeline", style = MaterialTheme.typography.titleMedium)
         Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Status: ${proposal.status}", style = MaterialTheme.typography.labelLarge)
-                Text("Question: ${proposal.question}", style = MaterialTheme.typography.bodyMedium)
-                Text("Proposed Answer: ${proposal.proposedAnswer.ifBlank { "-" }}", style = MaterialTheme.typography.bodyMedium)
-                Text("Source: ${proposal.source.ifBlank { "-" }}", style = MaterialTheme.typography.bodySmall)
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Status: ${proposal.status} (${proposal.source.ifBlank { "-" }})", style = MaterialTheme.typography.labelLarge)
+                Text("Q: ${proposal.question}", style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(
+                    value = editableAnswer,
+                    onValueChange = { editableAnswer = it },
+                    label = { Text("Proposed Answer (Editable)") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedButton(
+                    onClick = { orchestrator.updateProposedAnswer(editableAnswer) },
+                    modifier = Modifier.align(Alignment.End)
+                ) { Text("Update Proposal") }
             }
         }
 
