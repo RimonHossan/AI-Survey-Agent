@@ -48,6 +48,7 @@ class Phase34CriticalRemediationTest {
         val flow = MutableStateFlow(initial)
         override fun observeProfile(): Flow<UserProfile?> = flow
         override suspend fun saveProfile(profile: UserProfile) { flow.value = profile }
+        override suspend fun clearProfile() { flow.value = null }
     }
 
     private class FakeAuditRepo : AuditLogRepository {
@@ -64,6 +65,7 @@ class Phase34CriticalRemediationTest {
     ): SurveyAgentOrchestrator {
         val storage = FakeSecureStorage()
         val router = HybridAiRouter(PiiRedactor(), BudgetGuardrail(storage), storage)
+        val attentionCheckDetector = AttentionCheckDetector()
         return SurveyAgentOrchestrator(
             detector = SurveyQuestionDetector(),
             hybridAiRouter = router,
@@ -74,9 +76,9 @@ class Phase34CriticalRemediationTest {
             autoFillCommandBus = AutoFillCommandBus(),
             answerCache = cache,
             quickReplyRuleEngine = QuickReplyRuleEngine(storage),
-            attentionCheckDetector = AttentionCheckDetector(),
+            attentionCheckDetector = attentionCheckDetector,
             pacingGuardrail = SurveyPacingGuardrail(storage),
-            questionTypeClassifier = QuestionTypeClassifier(),
+            questionTypeClassifier = QuestionTypeClassifier(attentionCheckDetector),
             dailyGoalTracker = DailyGoalTracker(storage),
             breakReminder = SurveyBreakReminder()
         )
