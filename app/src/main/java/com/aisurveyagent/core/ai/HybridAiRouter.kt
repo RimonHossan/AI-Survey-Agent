@@ -327,18 +327,17 @@ class HybridAiRouter @Inject constructor(
                 )
             }
         } catch (_: Exception) {
-            // Fall through to pure-Kotlin fallback when org.json is stubbed in JVM unit tests
+            // Fallback when org.json is stubbed in JVM unit tests
         }
 
-        val textMatch = Regex("\"text\"\s*:\s*\"((?:[^\"\\]|\\.)*)\"").find(trimmed)
+        val textMatch = Regex("\"text\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(trimmed)
             ?: return CloudCallOutcome(errorCategory = AiErrorCategory.INVALID_RESPONSE)
         val extractedText = textMatch.groupValues[1]
-            .replace("\n", "
-")
-            .replace("\"", """)
+            .replace("\\n", "\n")
+            .replace("\\\"", "\"")
             .trim()
-        val inMatch = Regex("\"promptTokenCount\"\s*:\s*(\d+)").find(trimmed)
-        val outMatch = Regex("\"candidatesTokenCount\"\s*:\s*(\d+)").find(trimmed)
+        val inMatch = Regex("\"promptTokenCount\"\\s*:\\s*(\\d+)").find(trimmed)
+        val outMatch = Regex("\"candidatesTokenCount\"\\s*:\\s*(\\d+)").find(trimmed)
         val hasUsage = inMatch != null || outMatch != null
         return CloudCallOutcome(
             text = extractedText,
