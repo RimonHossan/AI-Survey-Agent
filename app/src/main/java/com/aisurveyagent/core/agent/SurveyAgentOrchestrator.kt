@@ -11,6 +11,7 @@ import com.aisurveyagent.core.overlay.OverlayActionBus
 import com.aisurveyagent.core.service.AgentRunState
 import com.aisurveyagent.core.service.AgentStateManager
 import com.aisurveyagent.domain.model.AuditLogEntry
+import com.aisurveyagent.domain.model.UserProfile
 import com.aisurveyagent.domain.repository.AuditLogRepository
 import com.aisurveyagent.domain.repository.UserProfileRepository
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.CopyOnWriteArraySet
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -50,7 +52,8 @@ data class AgentProposal(
     val qualityNote: String = "",
     val breakReminder: String = "",
     val privacyBadge: String = "",
-    val errorNote: String = ""
+    val errorNote: String = "",
+    val profileId: String = "default"
 )
 
 @Singleton
@@ -71,28 +74,43 @@ class SurveyAgentOrchestrator @Inject constructor(
     private val breakReminder: SurveyBreakReminder
 ) {
     private val logScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    @Volatile
-    private var activeRequestJob: Job? = null
+    private val activeJobs = CopyOnWriteArraySet<Job>()
 
     private val _proposal = MutableStateFlow(AgentProposal())
     val proposal: StateFlow<AgentProposal> = _proposal.asStateFlow()
+
+    init {
+        agentStateManager.registerEmergencyStopListener {
+            cancelAllActiveRequests()
+        }
+    }
 
     private fun isStoppedOrPaused(): Boolean {
         return agentStateManager.state.value == AgentRunState.EMERGENCY_STOPPED ||
             overlayActionBus.isPaused.value
     }
 
-    fun cancelActiveRequest() {
-        activeRequestJob?.cancel()
-        activeRequestJob = null
+    fun resolveProfileId(profile: UserProfile?): String {
+        return profile?.let { "profile_${it.id}" } ?: "default"
     }
+
+    fun cancelAllActiveRequests() {
+        val snapshot = activeJobs.toList()
+        activeJobs.clear()
+        snapshot.forEach { it.cancel() }
+    }
+
+    fun activeRequestCount(): Int = activeJobs.size
 
     suspend fun processScreen(snapshot: ScreenSnapshot) {
         if (isStoppedOrPaused()) return
 
         val detected = detector.detect(snapshot) ?: return
+        val profile = profileRepository.observeProfile().firstOrNull()
+        val activeProfileId = resolveProfileId(profile)
+
         if (_proposal.value.question == detected.questionText &&
+            _proposal.value.profileId == activeProfileId &&
             _proposal.value.status == ProposalStatus.WAITING_APPROVAL
         ) {
             return
@@ -106,7 +124,7 @@ class SurveyAgentOrchestrator @Inject constructor(
         val goal = dailyGoalTracker.getDailyGoal()
 
         if (!isTrap) {
-            val cached = answerCache.getCachedAnswer(detected.questionText)
+            val cached = answerCache.getCachedAnswer(detected.questionText, activeProfileId)
             if (cached != null) {
                 if (isStoppedOrPaused()) return
                 _proposal.value = AgentProposal(
@@ -120,7 +138,8 @@ class SurveyAgentOrchestrator @Inject constructor(
                     questionType = qType.name,
                     dailyApprovedCount = todayCount,
                     dailyGoal = goal,
-                    qualityNote = AnswerSanitizer.evaluateQualityNote(cached, qType)
+                    qualityNote = AnswerSanitizer.evaluateQualityNote(cached, qType),
+                    profileId = activeProfileId
                 )
                 return
             }
@@ -139,15 +158,17 @@ class SurveyAgentOrchestrator @Inject constructor(
                     questionType = qType.name,
                     dailyApprovedCount = todayCount,
                     dailyGoal = goal,
-                    qualityNote = AnswerSanitizer.evaluateQualityNote(ruleAnswer, qType)
+                    qualityNote = AnswerSanitizer.evaluateQualityNote(ruleAnswer, qType),
+                    profileId = activeProfileId
                 )
                 return
             }
         }
 
-        activeRequestJob = currentCoroutineContext()[Job]
+        val currentJob = currentCoroutineContext()[Job]
+        if (currentJob != null) activeJobs.add(currentJob)
         try {
-            val profile = profileRepository.observeProfile().firstOrNull()
+            if (isStoppedOrPaused()) return
             val result = hybridAiRouter.answerQuestion(detected.questionText, profile, qType)
 
             if (!currentCoroutineContext().isActive || isStoppedOrPaused()) return
@@ -173,12 +194,11 @@ class SurveyAgentOrchestrator @Inject constructor(
                 dailyGoal = goal,
                 qualityNote = AnswerSanitizer.evaluateQualityNote(cleanAnswer, qType),
                 privacyBadge = privacyBadge,
-                errorNote = errorNote
+                errorNote = errorNote,
+                profileId = activeProfileId
             )
         } finally {
-            if (activeRequestJob == currentCoroutineContext()[Job]) {
-                activeRequestJob = null
-            }
+            if (currentJob != null) activeJobs.remove(currentJob)
         }
     }
 
@@ -198,11 +218,13 @@ class SurveyAgentOrchestrator @Inject constructor(
         val current = _proposal.value
         if (current.status == ProposalStatus.IDLE || current.question.isBlank()) return
 
-        activeRequestJob = currentCoroutineContext()[Job]
+        val currentJob = currentCoroutineContext()[Job]
+        if (currentJob != null) activeJobs.add(currentJob)
         try {
             val qType = questionTypeClassifier.classify(current.question)
             val isTrap = (qType == QuestionType.ATTENTION_CHECK)
             val profile = profileRepository.observeProfile().firstOrNull()
+            val activeProfileId = resolveProfileId(profile)
             val result = hybridAiRouter.answerQuestion(current.question, profile, qType)
 
             if (!currentCoroutineContext().isActive || isStoppedOrPaused()) return
@@ -224,17 +246,16 @@ class SurveyAgentOrchestrator @Inject constructor(
                 questionType = qType.name,
                 qualityNote = AnswerSanitizer.evaluateQualityNote(cleanAnswer, qType),
                 privacyBadge = privacyBadge,
-                errorNote = errorNote
+                errorNote = errorNote,
+                profileId = activeProfileId
             )
         } finally {
-            if (activeRequestJob == currentCoroutineContext()[Job]) {
-                activeRequestJob = null
-            }
+            if (currentJob != null) activeJobs.remove(currentJob)
         }
     }
 
     fun resetSession() {
-        cancelActiveRequest()
+        cancelAllActiveRequests()
         pacingGuardrail.resetSession()
         breakReminder.reset()
         _proposal.value = AgentProposal(
@@ -245,7 +266,8 @@ class SurveyAgentOrchestrator @Inject constructor(
 
     fun applyOverlayAction(action: OverlayAction) {
         if (action == OverlayAction.EMERGENCY_STOPPED) {
-            cancelActiveRequest()
+            agentStateManager.emergencyStop()
+            cancelAllActiveRequests()
         }
         if (agentStateManager.state.value == AgentRunState.EMERGENCY_STOPPED &&
             action == OverlayAction.APPROVED
@@ -265,7 +287,11 @@ class SurveyAgentOrchestrator @Inject constructor(
                     warning = "⚠️ Answered quickly (recommended wait: ${waitSec}s)"
                 }
                 if (!current.isAttentionCheck) {
-                    answerCache.putApprovedAnswer(current.question, current.proposedAnswer)
+                    answerCache.putApprovedAnswer(
+                        question = current.question,
+                        answer = current.proposedAnswer,
+                        profileId = current.profileId
+                    )
                 }
                 autoFillCommandBus.dispatch(current.proposedAnswer)
                 approvedCount = pacingGuardrail.recordApproved()

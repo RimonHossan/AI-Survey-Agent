@@ -70,6 +70,11 @@ class SurveyAnswerCache {
         return if (key.isBlank()) null else cache[key]
     }
 
+    fun clearProfileCache(profileId: String) {
+        val prefix = "${profileId.trim().lowercase().ifBlank { "default" }}::"
+        cache.keys.removeIf { it.startsWith(prefix) }
+    }
+
     fun size(): Int = cache.size
 
     fun clear() {

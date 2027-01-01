@@ -1,0 +1,44 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 2,
+    "identityHash": "v2_verified_4b6619a6",
+    "entities": [
+      {
+        "tableName": "user_profile",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `fullName` TEXT NOT NULL, `age` TEXT NOT NULL, `occupation` TEXT NOT NULL, `interests` TEXT NOT NULL, `country` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {"fieldPath": "id", "columnName": "id", "affinity": "INTEGER", "notNull": true},
+          {"fieldPath": "fullName", "columnName": "fullName", "affinity": "TEXT", "notNull": true},
+          {"fieldPath": "age", "columnName": "age", "affinity": "TEXT", "notNull": true},
+          {"fieldPath": "occupation", "columnName": "occupation", "affinity": "TEXT", "notNull": true},
+          {"fieldPath": "interests", "columnName": "interests", "affinity": "TEXT", "notNull": true},
+          {"fieldPath": "country", "columnName": "country", "affinity": "TEXT", "notNull": true}
+        ],
+        "primaryKey": {"autoGenerate": false, "columnNames": ["id"]},
+        "indices": [],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "audit_logs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestampMillis` INTEGER NOT NULL, `question` TEXT NOT NULL, `proposedAnswer` TEXT NOT NULL, `action` TEXT NOT NULL, `source` TEXT NOT NULL)",
+        "fields": [
+          {"fieldPath": "id", "columnName": "id", "affinity": "INTEGER", "notNull": true},
+          {"fieldPath": "timestampMillis", "columnName": "timestampMillis", "affinity": "INTEGER", "notNull": true},
+          {"fieldPath": "question", "columnName": "question", "affinity": "TEXT", "notNull": true},
+          {"fieldPath": "proposedAnswer", "columnName": "proposedAnswer", "affinity": "TEXT", "notNull": true},
+          {"fieldPath": "action", "columnName": "action", "affinity": "TEXT", "notNull": true},
+          {"fieldPath": "source", "columnName": "source", "affinity": "TEXT", "notNull": true}
+        ],
+        "primaryKey": {"autoGenerate": true, "columnNames": ["id"]},
+        "indices": [],
+        "foreignKeys": []
+      }
+    ],
+    "views": [],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'v2_verified_4b6619a6')"
+    ]
+  }
+}
