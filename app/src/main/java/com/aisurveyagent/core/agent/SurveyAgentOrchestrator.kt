@@ -7,11 +7,17 @@ import com.aisurveyagent.core.overlay.OverlayAction
 import com.aisurveyagent.core.overlay.OverlayActionBus
 import com.aisurveyagent.core.service.AgentRunState
 import com.aisurveyagent.core.service.AgentStateManager
+import com.aisurveyagent.domain.model.AuditLogEntry
+import com.aisurveyagent.domain.repository.AuditLogRepository
 import com.aisurveyagent.domain.repository.UserProfileRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -35,9 +41,12 @@ class SurveyAgentOrchestrator @Inject constructor(
     private val detector: SurveyQuestionDetector,
     private val hybridAiRouter: HybridAiRouter,
     private val profileRepository: UserProfileRepository,
+    private val auditLogRepository: AuditLogRepository,
     private val agentStateManager: AgentStateManager,
     private val overlayActionBus: OverlayActionBus
 ) {
+    private val logScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private val _proposal = MutableStateFlow(AgentProposal())
     val proposal: StateFlow<AgentProposal> = _proposal.asStateFlow()
 
@@ -73,5 +82,24 @@ class SurveyAgentOrchestrator @Inject constructor(
             else -> current.status
         }
         _proposal.value = current.copy(status = newStatus)
+
+        if (action in listOf(
+                OverlayAction.APPROVED,
+                OverlayAction.REJECTED,
+                OverlayAction.EDIT_REQUESTED,
+                OverlayAction.EMERGENCY_STOPPED
+            )
+        ) {
+            logScope.launch {
+                auditLogRepository.recordLog(
+                    AuditLogEntry(
+                        question = current.question,
+                        proposedAnswer = current.proposedAnswer.ifBlank { "-" },
+                        action = action.name,
+                        source = current.source.ifBlank { "SYSTEM" }
+                    )
+                )
+            }
+        }
     }
 }

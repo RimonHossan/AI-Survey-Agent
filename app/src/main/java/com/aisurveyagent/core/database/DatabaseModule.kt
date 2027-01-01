@@ -2,6 +2,7 @@ package com.aisurveyagent.core.database
 
 import android.content.Context
 import androidx.room.Room
+import com.aisurveyagent.domain.repository.AuditLogRepository
 import com.aisurveyagent.domain.repository.UserProfileRepository
 import dagger.Binds
 import dagger.Module
@@ -36,6 +37,9 @@ object DatabaseModule {
 
     @Provides
     fun provideUserProfileDao(db: AppDatabase): UserProfileDao = db.userProfileDao()
+
+    @Provides
+    fun provideAuditLogDao(db: AppDatabase): AuditLogDao = db.auditLogDao()
 }
 
 @Module
@@ -44,4 +48,8 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindUserProfileRepository(impl: UserProfileRepositoryImpl): UserProfileRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindAuditLogRepository(impl: AuditLogRepositoryImpl): AuditLogRepository
 }

@@ -28,10 +28,15 @@ import com.aisurveyagent.core.overlay.OverlayActionBus
 import com.aisurveyagent.core.permissions.PermissionManager
 import com.aisurveyagent.core.service.AgentForegroundService
 import com.aisurveyagent.core.service.AgentStateManager
+import com.aisurveyagent.domain.model.UserProfile
+import com.aisurveyagent.domain.repository.AuditLogRepository
 import com.aisurveyagent.domain.repository.UserProfileRepository
 import com.aisurveyagent.ui.theme.AiSurveyAgentTheme
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -39,6 +44,7 @@ class MainActivity : ComponentActivity() {
 
     @Inject lateinit var agentStateManager: AgentStateManager
     @Inject lateinit var profileRepository: UserProfileRepository
+    @Inject lateinit var auditLogRepository: AuditLogRepository
     @Inject lateinit var hybridAiRouter: HybridAiRouter
     @Inject lateinit var budgetGuardrail: BudgetGuardrail
     @Inject lateinit var overlayActionBus: OverlayActionBus
@@ -53,9 +59,10 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    Phase06DashboardScreen(
+                    MainV1Dashboard(
                         agentStateManager = agentStateManager,
                         profileRepository = profileRepository,
+                        auditLogRepository = auditLogRepository,
                         hybridAiRouter = hybridAiRouter,
                         budgetGuardrail = budgetGuardrail,
                         overlayActionBus = overlayActionBus,
@@ -69,26 +76,73 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun Phase06DashboardScreen(
+fun MainV1Dashboard(
     agentStateManager: AgentStateManager,
     profileRepository: UserProfileRepository,
+    auditLogRepository: AuditLogRepository,
     hybridAiRouter: HybridAiRouter,
     budgetGuardrail: BudgetGuardrail,
     overlayActionBus: OverlayActionBus,
     screenContextHolder: ScreenContextHolder,
     orchestrator: SurveyAgentOrchestrator
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val agentState by agentStateManager.state.collectAsState()
-    val savedProfile by profileRepository.observeProfile().collectAsState(initial = null)
-    val lastOverlayAction by overlayActionBus.lastAction.collectAsState()
+    val tabs = listOf("Agent", "Profile", "History")
+    var selectedTab by remember { mutableIntStateOf(0) }
     val screenSnapshot by screenContextHolder.snapshot.collectAsState()
-    val proposal by orchestrator.proposal.collectAsState()
 
     LaunchedEffect(screenSnapshot) {
         orchestrator.processScreen(screenSnapshot)
     }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        Text(
+            text = "AI Survey Agent v1.0",
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+        )
+
+        TabRow(selectedTabIndex = selectedTab) {
+            tabs.forEachIndexed { index, title ->
+                Tab(
+                    selected = selectedTab == index,
+                    onClick = { selectedTab = index },
+                    text = { Text(title) }
+                )
+            }
+        }
+
+        when (selectedTab) {
+            0 -> AgentTab(
+                agentStateManager = agentStateManager,
+                hybridAiRouter = hybridAiRouter,
+                budgetGuardrail = budgetGuardrail,
+                overlayActionBus = overlayActionBus,
+                orchestrator = orchestrator
+            )
+            1 -> ProfileTab(profileRepository = profileRepository)
+            2 -> HistoryTab(auditLogRepository = auditLogRepository)
+        }
+    }
+}
+
+@Composable
+private fun AgentTab(
+    agentStateManager: AgentStateManager,
+    hybridAiRouter: HybridAiRouter,
+    budgetGuardrail: BudgetGuardrail,
+    overlayActionBus: OverlayActionBus,
+    orchestrator: SurveyAgentOrchestrator
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val agentState by agentStateManager.state.collectAsState()
+    val lastOverlayAction by overlayActionBus.lastAction.collectAsState()
+    val proposal by orchestrator.proposal.collectAsState()
 
     var apiKeyInput by remember { mutableStateOf("") }
     var apiKeySaved by remember { mutableStateOf(hybridAiRouter.hasApiKey()) }
@@ -102,16 +156,12 @@ fun Phase06DashboardScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("AI Survey Agent — Phase 06", style = MaterialTheme.typography.headlineSmall)
-        Text("State: $agentState | Action: $lastOverlayAction", style = MaterialTheme.typography.bodySmall)
-        Text("Profile: ${savedProfile?.occupation?.ifBlank { "Unset" } ?: "Unset"}", style = MaterialTheme.typography.bodySmall)
+        Text("State: $agentState | Last Action: $lastOverlayAction", style = MaterialTheme.typography.bodySmall)
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
@@ -121,6 +171,7 @@ fun Phase06DashboardScreen(
                     AgentForegroundService.startService(context)
                 }
             }) { Text("Start Service") }
+
             Button(
                 onClick = {
                     FloatingOverlayService.hide(context)
@@ -156,7 +207,7 @@ fun Phase06DashboardScreen(
                     orchestrator.processScreen(
                         ScreenSnapshot(
                             packageName = "com.demo.survey",
-                            extractedText = "Welcome | Next | What is your current occupation?"
+                            extractedText = "Survey | Next | What is your current occupation?"
                         )
                     )
                     spendText = "$${"%.4f".format(budgetGuardrail.getCurrentSpendUsd())} / $${"%.2f".format(budgetGuardrail.getDailyLimitUsd())}"
@@ -177,12 +228,107 @@ fun Phase06DashboardScreen(
             label = { Text(if (apiKeySaved) "Gemini API Key (Saved)" else "Gemini API Key (Optional)") },
             modifier = Modifier.fillMaxWidth()
         )
-        Button(onClick = {
-            if (apiKeyInput.isNotBlank()) {
-                hybridAiRouter.saveApiKey(apiKeyInput)
-                apiKeySaved = true
-                apiKeyInput = ""
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                if (apiKeyInput.isNotBlank()) {
+                    hybridAiRouter.saveApiKey(apiKeyInput)
+                    apiKeySaved = true
+                    apiKeyInput = ""
+                }
+            }) { Text("Save API Key") }
+
+            OutlinedButton(onClick = {
+                budgetGuardrail.resetDailySpend()
+                spendText = "$${"%.4f".format(budgetGuardrail.getCurrentSpendUsd())} / $${"%.2f".format(budgetGuardrail.getDailyLimitUsd())}"
+            }) { Text("Reset Budget") }
+        }
+    }
+}
+
+@Composable
+private fun ProfileTab(profileRepository: UserProfileRepository) {
+    val scope = rememberCoroutineScope()
+    val savedProfile by profileRepository.observeProfile().collectAsState(initial = null)
+
+    var fullName by remember(savedProfile) { mutableStateOf(savedProfile?.fullName ?: "") }
+    var age by remember(savedProfile) { mutableStateOf(savedProfile?.age ?: "") }
+    var occupation by remember(savedProfile) { mutableStateOf(savedProfile?.occupation ?: "") }
+    var country by remember(savedProfile) { mutableStateOf(savedProfile?.country ?: "") }
+    var saveMessage by remember { mutableStateOf("") }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("Encrypted User Profile (SQLCipher)", style = MaterialTheme.typography.titleMedium)
+
+        OutlinedTextField(value = fullName, onValueChange = { fullName = it }, label = { Text("Full Name") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = age, onValueChange = { age = it }, label = { Text("Age") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = occupation, onValueChange = { occupation = it }, label = { Text("Occupation") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = country, onValueChange = { country = it }, label = { Text("Country") }, modifier = Modifier.fillMaxWidth())
+
+        Button(
+            onClick = {
+                scope.launch {
+                    profileRepository.saveProfile(
+                        UserProfile(
+                            fullName = fullName.trim(),
+                            age = age.trim(),
+                            occupation = occupation.trim(),
+                            country = country.trim()
+                        )
+                    )
+                    saveMessage = "Saved to Encrypted DB!"
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Save Encrypted Profile") }
+
+        if (saveMessage.isNotEmpty()) {
+            Text(saveMessage, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+@Composable
+private fun HistoryTab(auditLogRepository: AuditLogRepository) {
+    val scope = rememberCoroutineScope()
+    val logs by auditLogRepository.observeLogs().collectAsState(initial = emptyList())
+    val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Encrypted Audit Log (${logs.size})", style = MaterialTheme.typography.titleMedium)
+            OutlinedButton(onClick = { scope.launch { auditLogRepository.clearLogs() } }) {
+                Text("Clear")
             }
-        }) { Text("Save API Key") }
+        }
+
+        if (logs.isEmpty()) {
+            Text("No actions logged yet. Approve or Reject a proposal from the Overlay to see logs here.")
+        } else {
+            logs.forEach { entry ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("${timeFormat.format(Date(entry.timestampMillis))} • ${entry.action} (${entry.source})", style = MaterialTheme.typography.labelMedium)
+                        Text("Q: ${entry.question}", style = MaterialTheme.typography.bodySmall)
+                        Text("A: ${entry.proposedAnswer}", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
     }
 }
