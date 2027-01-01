@@ -29,6 +29,7 @@ import com.aisurveyagent.core.agent.AuditStatsCalculator
 import com.aisurveyagent.core.agent.SurveyAgentOrchestrator
 import com.aisurveyagent.core.agent.QuickReplyRuleEngine
 import com.aisurveyagent.core.agent.SurveyAnswerCache
+import com.aisurveyagent.core.agent.SurveyPacingGuardrail
 import com.aisurveyagent.core.ai.BudgetGuardrail
 import com.aisurveyagent.core.ai.HybridAiRouter
 import com.aisurveyagent.core.overlay.FloatingOverlayService
@@ -64,6 +65,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var auditLogExporter: AuditLogExporter
     @Inject lateinit var answerCache: SurveyAnswerCache
     @Inject lateinit var quickReplyRuleEngine: QuickReplyRuleEngine
+    @Inject lateinit var pacingGuardrail: SurveyPacingGuardrail
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -88,7 +90,8 @@ class MainActivity : ComponentActivity() {
                         secureStorage = secureStorage,
                         auditLogExporter = auditLogExporter,
                         answerCache = answerCache,
-                        quickReplyRuleEngine = quickReplyRuleEngine
+                        quickReplyRuleEngine = quickReplyRuleEngine,
+                        pacingGuardrail = pacingGuardrail
                     )
                 }
             }
@@ -110,7 +113,8 @@ fun MainV13Dashboard(
     secureStorage: SecureStorage,
     auditLogExporter: AuditLogExporter,
     answerCache: SurveyAnswerCache,
-    quickReplyRuleEngine: QuickReplyRuleEngine
+    quickReplyRuleEngine: QuickReplyRuleEngine,
+    pacingGuardrail: SurveyPacingGuardrail
 ) {
     val tabs = listOf("Agent", "Profile", "History", "Settings")
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -129,7 +133,7 @@ fun MainV13Dashboard(
             .navigationBarsPadding()
     ) {
         Text(
-            text = "AI Survey Agent v1.8",
+            text = "AI Survey Agent v1.9",
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
         )
@@ -161,7 +165,8 @@ fun MainV13Dashboard(
                 appAllowlist = appAllowlist,
                 secureStorage = secureStorage,
                 answerCache = answerCache,
-                quickReplyRuleEngine = quickReplyRuleEngine
+                quickReplyRuleEngine = quickReplyRuleEngine,
+                pacingGuardrail = pacingGuardrail
             )
         }
     }
@@ -193,7 +198,7 @@ private fun AgentTab(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("State: $agentState | Last Action: $lastOverlayAction", style = MaterialTheme.typography.bodySmall)
+        Text("State: $agentState | Session Approved: ${proposal.sessionApprovedCount} | Action: $lastOverlayAction", style = MaterialTheme.typography.bodySmall)
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
@@ -226,6 +231,9 @@ private fun AgentTab(
                     )
                 }
                 Text("Status: ${proposal.status} • ${proposal.confidence} (${proposal.source.ifBlank { "-" }})", style = MaterialTheme.typography.labelLarge)
+                if (proposal.pacingWarning.isNotEmpty()) {
+                    Text(proposal.pacingWarning, color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall)
+                }
                 Text("Q: ${proposal.question}", style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(
                     value = editableAnswer,
@@ -390,7 +398,8 @@ private fun SettingsTab(
     appAllowlist: SurveyAppAllowlist,
     secureStorage: SecureStorage,
     answerCache: SurveyAnswerCache,
-    quickReplyRuleEngine: QuickReplyRuleEngine
+    quickReplyRuleEngine: QuickReplyRuleEngine,
+    pacingGuardrail: SurveyPacingGuardrail
 ) {
     var apiKeyInput by remember { mutableStateOf("") }
     var apiKeySaved by remember { mutableStateOf(hybridAiRouter.hasApiKey()) }
@@ -573,6 +582,22 @@ private fun SettingsTab(
                     rulesMap = quickReplyRuleEngine.getRules()
                 }) { Text("Remove") }
             }
+        }
+
+        HorizontalDivider()
+
+        var pacingSecInput by remember { mutableStateOf(pacingGuardrail.getMinSecondsPerQuestion().toString()) }
+        Text("Speed-Trap Guard (Min Seconds / Question)", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = pacingSecInput,
+                onValueChange = { pacingSecInput = it },
+                label = { Text("Seconds (0-60)") },
+                modifier = Modifier.weight(1f)
+            )
+            Button(onClick = {
+                pacingSecInput.toIntOrNull()?.let { pacingGuardrail.setMinSecondsPerQuestion(it) }
+            }) { Text("Save") }
         }
     }
 }

@@ -36,7 +36,9 @@ data class AgentProposal(
     val source: String = "",
     val status: ProposalStatus = ProposalStatus.IDLE,
     val isAttentionCheck: Boolean = false,
-    val confidence: String = "NORMAL"
+    val confidence: String = "NORMAL",
+    val pacingWarning: String = "",
+    val sessionApprovedCount: Int = 0
 )
 
 @Singleton
@@ -50,7 +52,8 @@ class SurveyAgentOrchestrator @Inject constructor(
     private val autoFillCommandBus: AutoFillCommandBus,
     private val answerCache: SurveyAnswerCache,
     private val quickReplyRuleEngine: QuickReplyRuleEngine,
-    private val attentionCheckDetector: AttentionCheckDetector
+    private val attentionCheckDetector: AttentionCheckDetector,
+    private val pacingGuardrail: SurveyPacingGuardrail
 ) {
     private val logScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -68,9 +71,10 @@ class SurveyAgentOrchestrator @Inject constructor(
             return
         }
 
+        pacingGuardrail.recordQuestionShown()
         val isTrap = attentionCheckDetector.isAttentionCheck(detected.questionText)
+        val count = pacingGuardrail.getSessionApprovedCount()
 
-        // ট্র্যাপ প্রশ্ন হলে ক্যাশ/অটো-রুল স্কিপ করে সরাসরি সতর্ক করবে
         if (!isTrap) {
             val cached = answerCache.getCachedAnswer(detected.questionText)
             if (cached != null) {
@@ -80,7 +84,8 @@ class SurveyAgentOrchestrator @Inject constructor(
                     source = "CACHE_HIT",
                     status = ProposalStatus.WAITING_APPROVAL,
                     isAttentionCheck = false,
-                    confidence = attentionCheckDetector.confidenceFor("CACHE_HIT", false)
+                    confidence = attentionCheckDetector.confidenceFor("CACHE_HIT", false),
+                    sessionApprovedCount = count
                 )
                 return
             }
@@ -93,7 +98,8 @@ class SurveyAgentOrchestrator @Inject constructor(
                     source = "QUICK_RULE",
                     status = ProposalStatus.WAITING_APPROVAL,
                     isAttentionCheck = false,
-                    confidence = attentionCheckDetector.confidenceFor("QUICK_RULE", false)
+                    confidence = attentionCheckDetector.confidenceFor("QUICK_RULE", false),
+                    sessionApprovedCount = count
                 )
                 return
             }
@@ -108,7 +114,8 @@ class SurveyAgentOrchestrator @Inject constructor(
             source = result.source,
             status = ProposalStatus.WAITING_APPROVAL,
             isAttentionCheck = isTrap,
-            confidence = attentionCheckDetector.confidenceFor(result.source, isTrap)
+            confidence = attentionCheckDetector.confidenceFor(result.source, isTrap),
+            sessionApprovedCount = count
         )
     }
 
@@ -121,12 +128,20 @@ class SurveyAgentOrchestrator @Inject constructor(
 
     fun applyOverlayAction(action: OverlayAction) {
         val current = _proposal.value
+        var warning = ""
+        var approvedCount = current.sessionApprovedCount
+
         val newStatus = when (action) {
             OverlayAction.APPROVED -> {
+                if (pacingGuardrail.isSpeeding()) {
+                    val waitSec = pacingGuardrail.remainingSafeSeconds()
+                    warning = "⚠️ Answered quickly (recommended wait: ${waitSec}s)"
+                }
                 if (!current.isAttentionCheck) {
                     answerCache.putApprovedAnswer(current.question, current.proposedAnswer)
                 }
                 autoFillCommandBus.dispatch(current.proposedAnswer)
+                approvedCount = pacingGuardrail.recordApproved()
                 ProposalStatus.APPROVED
             }
             OverlayAction.REJECTED -> ProposalStatus.REJECTED
@@ -134,7 +149,11 @@ class SurveyAgentOrchestrator @Inject constructor(
             OverlayAction.EMERGENCY_STOPPED -> ProposalStatus.IDLE
             else -> current.status
         }
-        _proposal.value = current.copy(status = newStatus)
+        _proposal.value = current.copy(
+            status = newStatus,
+            pacingWarning = warning,
+            sessionApprovedCount = approvedCount
+        )
 
         if (action in listOf(
                 OverlayAction.APPROVED,
