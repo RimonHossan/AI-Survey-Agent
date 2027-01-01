@@ -19,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.aisurveyagent.core.accessibility.ScreenContextHolder
+import com.aisurveyagent.core.accessibility.ScreenSnapshot
+import com.aisurveyagent.core.agent.SurveyAgentOrchestrator
 import com.aisurveyagent.core.ai.BudgetGuardrail
 import com.aisurveyagent.core.ai.HybridAiRouter
 import com.aisurveyagent.core.overlay.FloatingOverlayService
@@ -41,6 +43,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var budgetGuardrail: BudgetGuardrail
     @Inject lateinit var overlayActionBus: OverlayActionBus
     @Inject lateinit var screenContextHolder: ScreenContextHolder
+    @Inject lateinit var orchestrator: SurveyAgentOrchestrator
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,13 +53,14 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    Phase05DashboardScreen(
+                    Phase06DashboardScreen(
                         agentStateManager = agentStateManager,
                         profileRepository = profileRepository,
                         hybridAiRouter = hybridAiRouter,
                         budgetGuardrail = budgetGuardrail,
                         overlayActionBus = overlayActionBus,
-                        screenContextHolder = screenContextHolder
+                        screenContextHolder = screenContextHolder,
+                        orchestrator = orchestrator
                     )
                 }
             }
@@ -65,13 +69,14 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun Phase05DashboardScreen(
+fun Phase06DashboardScreen(
     agentStateManager: AgentStateManager,
     profileRepository: UserProfileRepository,
     hybridAiRouter: HybridAiRouter,
     budgetGuardrail: BudgetGuardrail,
     overlayActionBus: OverlayActionBus,
-    screenContextHolder: ScreenContextHolder
+    screenContextHolder: ScreenContextHolder,
+    orchestrator: SurveyAgentOrchestrator
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -79,11 +84,14 @@ fun Phase05DashboardScreen(
     val savedProfile by profileRepository.observeProfile().collectAsState(initial = null)
     val lastOverlayAction by overlayActionBus.lastAction.collectAsState()
     val screenSnapshot by screenContextHolder.snapshot.collectAsState()
+    val proposal by orchestrator.proposal.collectAsState()
+
+    LaunchedEffect(screenSnapshot) {
+        orchestrator.processScreen(screenSnapshot)
+    }
 
     var apiKeyInput by remember { mutableStateOf("") }
     var apiKeySaved by remember { mutableStateOf(hybridAiRouter.hasApiKey()) }
-    var sampleQuestion by remember { mutableStateOf("What is your occupation? Contact test@example.com or 01712345678") }
-    var aiOutput by remember { mutableStateOf("Not tested yet") }
     var spendText by remember { mutableStateOf("$${"%.4f".format(budgetGuardrail.getCurrentSpendUsd())} / $${"%.2f".format(budgetGuardrail.getDailyLimitUsd())}") }
 
     var notifGranted by remember { mutableStateOf(PermissionManager.hasNotificationPermission(context)) }
@@ -101,8 +109,9 @@ fun Phase05DashboardScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("AI Survey Agent — Phase 05", style = MaterialTheme.typography.headlineSmall)
-        Text("State: $agentState | Overlay Action: $lastOverlayAction", style = MaterialTheme.typography.bodySmall)
+        Text("AI Survey Agent — Phase 06", style = MaterialTheme.typography.headlineSmall)
+        Text("State: $agentState | Action: $lastOverlayAction", style = MaterialTheme.typography.bodySmall)
+        Text("Profile: ${savedProfile?.occupation?.ifBlank { "Unset" } ?: "Unset"}", style = MaterialTheme.typography.bodySmall)
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
@@ -123,7 +132,16 @@ fun Phase05DashboardScreen(
 
         HorizontalDivider()
 
-        Text("Overlay & Accessibility Controls", style = MaterialTheme.typography.titleMedium)
+        Text("Live Approval Pipeline", style = MaterialTheme.typography.titleMedium)
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Status: ${proposal.status}", style = MaterialTheme.typography.labelLarge)
+                Text("Question: ${proposal.question}", style = MaterialTheme.typography.bodyMedium)
+                Text("Proposed Answer: ${proposal.proposedAnswer.ifBlank { "-" }}", style = MaterialTheme.typography.bodyMedium)
+                Text("Source: ${proposal.source.ifBlank { "-" }}", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
                 if (PermissionManager.hasOverlayPermission(context)) {
@@ -133,22 +151,22 @@ fun Phase05DashboardScreen(
                 }
             }) { Text("Show Overlay") }
 
-            OutlinedButton(onClick = { FloatingOverlayService.hide(context) }) {
-                Text("Hide Overlay")
-            }
+            OutlinedButton(onClick = {
+                scope.launch {
+                    orchestrator.processScreen(
+                        ScreenSnapshot(
+                            packageName = "com.demo.survey",
+                            extractedText = "Welcome | Next | What is your current occupation?"
+                        )
+                    )
+                    spendText = "$${"%.4f".format(budgetGuardrail.getCurrentSpendUsd())} / $${"%.2f".format(budgetGuardrail.getDailyLimitUsd())}"
+                }
+            }) { Text("Simulate Survey") }
         }
 
         OutlinedButton(onClick = {
             context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }) { Text("Open Accessibility Settings") }
-
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = "Captured App: ${screenSnapshot.packageName.ifBlank { "None" }}\nText: ${screenSnapshot.extractedText}",
-                modifier = Modifier.padding(12.dp),
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
 
         HorizontalDivider()
 
@@ -166,27 +184,5 @@ fun Phase05DashboardScreen(
                 apiKeyInput = ""
             }
         }) { Text("Save API Key") }
-
-        OutlinedTextField(
-            value = sampleQuestion,
-            onValueChange = { sampleQuestion = it },
-            label = { Text("Sample Survey Question") },
-            modifier = Modifier.fillMaxWidth()
-        )
-        Button(
-            onClick = {
-                scope.launch {
-                    aiOutput = "Routing..."
-                    val result = hybridAiRouter.answerQuestion(sampleQuestion, savedProfile)
-                    spendText = "$${"%.4f".format(budgetGuardrail.getCurrentSpendUsd())} / $${"%.2f".format(budgetGuardrail.getDailyLimitUsd())}"
-                    aiOutput = "Source: ${result.source}\nRedacted: ${result.redactedPrompt}\nAnswer: ${result.answer}"
-                }
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Run Hybrid AI Router") }
-
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Text(text = aiOutput, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
-        }
     }
 }

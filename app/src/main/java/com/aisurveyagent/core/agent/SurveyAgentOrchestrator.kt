@@ -1,0 +1,77 @@
+package com.aisurveyagent.core.agent
+
+import com.aisurveyagent.core.accessibility.ScreenSnapshot
+import com.aisurveyagent.core.accessibility.SurveyQuestionDetector
+import com.aisurveyagent.core.ai.HybridAiRouter
+import com.aisurveyagent.core.overlay.OverlayAction
+import com.aisurveyagent.core.overlay.OverlayActionBus
+import com.aisurveyagent.core.service.AgentRunState
+import com.aisurveyagent.core.service.AgentStateManager
+import com.aisurveyagent.domain.repository.UserProfileRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.firstOrNull
+import javax.inject.Inject
+import javax.inject.Singleton
+
+enum class ProposalStatus {
+    IDLE,
+    WAITING_APPROVAL,
+    APPROVED,
+    REJECTED,
+    EDIT_REQUESTED
+}
+
+data class AgentProposal(
+    val question: String = "Waiting for survey question...",
+    val proposedAnswer: String = "",
+    val source: String = "",
+    val status: ProposalStatus = ProposalStatus.IDLE
+)
+
+@Singleton
+class SurveyAgentOrchestrator @Inject constructor(
+    private val detector: SurveyQuestionDetector,
+    private val hybridAiRouter: HybridAiRouter,
+    private val profileRepository: UserProfileRepository,
+    private val agentStateManager: AgentStateManager,
+    private val overlayActionBus: OverlayActionBus
+) {
+    private val _proposal = MutableStateFlow(AgentProposal())
+    val proposal: StateFlow<AgentProposal> = _proposal.asStateFlow()
+
+    suspend fun processScreen(snapshot: ScreenSnapshot) {
+        if (agentStateManager.state.value == AgentRunState.EMERGENCY_STOPPED) return
+        if (overlayActionBus.isPaused.value) return
+
+        val detected = detector.detect(snapshot) ?: return
+        if (_proposal.value.question == detected.questionText &&
+            _proposal.value.status == ProposalStatus.WAITING_APPROVAL
+        ) {
+            return
+        }
+
+        val profile = profileRepository.observeProfile().firstOrNull()
+        val result = hybridAiRouter.answerQuestion(detected.questionText, profile)
+
+        _proposal.value = AgentProposal(
+            question = detected.questionText,
+            proposedAnswer = result.answer,
+            source = result.source,
+            status = ProposalStatus.WAITING_APPROVAL
+        )
+    }
+
+    fun applyOverlayAction(action: OverlayAction) {
+        val current = _proposal.value
+        val newStatus = when (action) {
+            OverlayAction.APPROVED -> ProposalStatus.APPROVED
+            OverlayAction.REJECTED -> ProposalStatus.REJECTED
+            OverlayAction.EDIT_REQUESTED -> ProposalStatus.EDIT_REQUESTED
+            OverlayAction.EMERGENCY_STOPPED -> ProposalStatus.IDLE
+            else -> current.status
+        }
+        _proposal.value = current.copy(status = newStatus)
+    }
+}

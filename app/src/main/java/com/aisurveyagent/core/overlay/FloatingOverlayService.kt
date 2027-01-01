@@ -13,18 +13,26 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.aisurveyagent.core.agent.SurveyAgentOrchestrator
 import com.aisurveyagent.core.service.AgentForegroundService
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @AndroidEntryPoint
 class FloatingOverlayService : Service() {
 
     @Inject lateinit var overlayActionBus: OverlayActionBus
+    @Inject lateinit var orchestrator: SurveyAgentOrchestrator
 
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var windowManager: WindowManager? = null
     private var rootView: View? = null
-    private var controlsContainer: LinearLayout? = null
+    private var proposalTextView: TextView? = null
     private var isMinimized = false
 
     companion object {
@@ -43,6 +51,15 @@ class FloatingOverlayService : Service() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         showOverlayView()
+        observeProposals()
+    }
+
+    private fun observeProposals() {
+        serviceScope.launch {
+            orchestrator.proposal.collect { p ->
+                proposalTextView?.text = "Q: ${p.question}\nA: ${p.proposedAnswer.ifBlank { "-" }}\n[${p.status}]"
+            }
+        }
     }
 
     private fun showOverlayView() {
@@ -62,7 +79,7 @@ class FloatingOverlayService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.END
             x = 16
-            y = 180
+            y = 160
         }
 
         val container = LinearLayout(this).apply {
@@ -78,10 +95,19 @@ class FloatingOverlayService : Service() {
         }
         container.addView(header)
 
+        val proposalView = TextView(this).apply {
+            text = "Waiting for survey..."
+            setTextColor(Color.parseColor("#CFD8DC"))
+            textSize = 11f
+            maxWidth = 520
+            setPadding(0, 8, 0, 8)
+        }
+        proposalTextView = proposalView
+        container.addView(proposalView)
+
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
-        controlsContainer = controls
 
         fun makeBtn(label: String, bgHex: String, onClick: () -> Unit): Button {
             return Button(this).apply {
@@ -93,10 +119,18 @@ class FloatingOverlayService : Service() {
             }
         }
 
-        // 6 Mandatory Controls: Approve, Reject, Edit, Pause/Resume, Minimize, Emergency Stop
-        controls.addView(makeBtn("Approve", "#2E7D32") { overlayActionBus.emit(OverlayAction.APPROVED) })
-        controls.addView(makeBtn("Reject", "#616161") { overlayActionBus.emit(OverlayAction.REJECTED) })
-        controls.addView(makeBtn("Edit", "#1565C0") { overlayActionBus.emit(OverlayAction.EDIT_REQUESTED) })
+        controls.addView(makeBtn("Approve", "#2E7D32") {
+            overlayActionBus.emit(OverlayAction.APPROVED)
+            orchestrator.applyOverlayAction(OverlayAction.APPROVED)
+        })
+        controls.addView(makeBtn("Reject", "#616161") {
+            overlayActionBus.emit(OverlayAction.REJECTED)
+            orchestrator.applyOverlayAction(OverlayAction.REJECTED)
+        })
+        controls.addView(makeBtn("Edit", "#1565C0") {
+            overlayActionBus.emit(OverlayAction.EDIT_REQUESTED)
+            orchestrator.applyOverlayAction(OverlayAction.EDIT_REQUESTED)
+        })
 
         val pauseBtn = makeBtn("Pause", "#EF6C00") {}
         pauseBtn.setOnClickListener {
@@ -112,6 +146,7 @@ class FloatingOverlayService : Service() {
 
         controls.addView(makeBtn("EMERGENCY STOP", "#C62828") {
             overlayActionBus.emit(OverlayAction.EMERGENCY_STOPPED)
+            orchestrator.applyOverlayAction(OverlayAction.EMERGENCY_STOPPED)
             AgentForegroundService.emergencyStop(this)
             stopSelf()
         })
@@ -120,6 +155,7 @@ class FloatingOverlayService : Service() {
         minBtn.setOnClickListener {
             isMinimized = !isMinimized
             controls.visibility = if (isMinimized) View.GONE else View.VISIBLE
+            proposalView.visibility = if (isMinimized) View.GONE else View.VISIBLE
             minBtn.text = if (isMinimized) "Expand" else "Minimize"
         }
 
@@ -132,6 +168,7 @@ class FloatingOverlayService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        serviceScope.cancel()
         rootView?.let { windowManager?.removeView(it) }
         rootView = null
     }
