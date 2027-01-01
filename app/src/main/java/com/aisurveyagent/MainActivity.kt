@@ -1,6 +1,9 @@
 package com.aisurveyagent
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -20,12 +23,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.aisurveyagent.core.accessibility.ScreenContextHolder
 import com.aisurveyagent.core.accessibility.ScreenSnapshot
+import com.aisurveyagent.core.accessibility.SurveyAppAllowlist
+import com.aisurveyagent.core.agent.AuditLogExporter
 import com.aisurveyagent.core.agent.SurveyAgentOrchestrator
 import com.aisurveyagent.core.ai.BudgetGuardrail
 import com.aisurveyagent.core.ai.HybridAiRouter
 import com.aisurveyagent.core.overlay.FloatingOverlayService
 import com.aisurveyagent.core.overlay.OverlayActionBus
 import com.aisurveyagent.core.permissions.PermissionManager
+import com.aisurveyagent.core.security.SecureStorage
 import com.aisurveyagent.core.service.AgentForegroundService
 import com.aisurveyagent.core.service.AgentStateManager
 import com.aisurveyagent.domain.model.UserProfile
@@ -50,16 +56,21 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var overlayActionBus: OverlayActionBus
     @Inject lateinit var screenContextHolder: ScreenContextHolder
     @Inject lateinit var orchestrator: SurveyAgentOrchestrator
+    @Inject lateinit var appAllowlist: SurveyAppAllowlist
+    @Inject lateinit var secureStorage: SecureStorage
+    @Inject lateinit var auditLogExporter: AuditLogExporter
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        appAllowlist.loadCustomPackagesFromCsv(secureStorage.getString("custom_allowlist_csv"))
+
         setContent {
             AiSurveyAgentTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    MainV1Dashboard(
+                    MainV13Dashboard(
                         agentStateManager = agentStateManager,
                         profileRepository = profileRepository,
                         auditLogRepository = auditLogRepository,
@@ -67,7 +78,10 @@ class MainActivity : ComponentActivity() {
                         budgetGuardrail = budgetGuardrail,
                         overlayActionBus = overlayActionBus,
                         screenContextHolder = screenContextHolder,
-                        orchestrator = orchestrator
+                        orchestrator = orchestrator,
+                        appAllowlist = appAllowlist,
+                        secureStorage = secureStorage,
+                        auditLogExporter = auditLogExporter
                     )
                 }
             }
@@ -76,7 +90,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun MainV1Dashboard(
+fun MainV13Dashboard(
     agentStateManager: AgentStateManager,
     profileRepository: UserProfileRepository,
     auditLogRepository: AuditLogRepository,
@@ -84,9 +98,12 @@ fun MainV1Dashboard(
     budgetGuardrail: BudgetGuardrail,
     overlayActionBus: OverlayActionBus,
     screenContextHolder: ScreenContextHolder,
-    orchestrator: SurveyAgentOrchestrator
+    orchestrator: SurveyAgentOrchestrator,
+    appAllowlist: SurveyAppAllowlist,
+    secureStorage: SecureStorage,
+    auditLogExporter: AuditLogExporter
 ) {
-    val tabs = listOf("Agent", "Profile", "History")
+    val tabs = listOf("Agent", "Profile", "History", "Settings")
     var selectedTab by remember { mutableIntStateOf(0) }
     val screenSnapshot by screenContextHolder.snapshot.collectAsState()
 
@@ -101,7 +118,7 @@ fun MainV1Dashboard(
             .navigationBarsPadding()
     ) {
         Text(
-            text = "AI Survey Agent v1.2",
+            text = "AI Survey Agent v1.3",
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
         )
@@ -119,13 +136,20 @@ fun MainV1Dashboard(
         when (selectedTab) {
             0 -> AgentTab(
                 agentStateManager = agentStateManager,
-                hybridAiRouter = hybridAiRouter,
-                budgetGuardrail = budgetGuardrail,
                 overlayActionBus = overlayActionBus,
                 orchestrator = orchestrator
             )
             1 -> ProfileTab(profileRepository = profileRepository)
-            2 -> HistoryTab(auditLogRepository = auditLogRepository)
+            2 -> HistoryTab(
+                auditLogRepository = auditLogRepository,
+                auditLogExporter = auditLogExporter
+            )
+            3 -> SettingsTab(
+                hybridAiRouter = hybridAiRouter,
+                budgetGuardrail = budgetGuardrail,
+                appAllowlist = appAllowlist,
+                secureStorage = secureStorage
+            )
         }
     }
 }
@@ -133,8 +157,6 @@ fun MainV1Dashboard(
 @Composable
 private fun AgentTab(
     agentStateManager: AgentStateManager,
-    hybridAiRouter: HybridAiRouter,
-    budgetGuardrail: BudgetGuardrail,
     overlayActionBus: OverlayActionBus,
     orchestrator: SurveyAgentOrchestrator
 ) {
@@ -145,10 +167,6 @@ private fun AgentTab(
     val proposal by orchestrator.proposal.collectAsState()
 
     var editableAnswer by remember(proposal.proposedAnswer) { mutableStateOf(proposal.proposedAnswer) }
-    var apiKeyInput by remember { mutableStateOf("") }
-    var apiKeySaved by remember { mutableStateOf(hybridAiRouter.hasApiKey()) }
-    var spendText by remember { mutableStateOf("$${"%.4f".format(budgetGuardrail.getCurrentSpendUsd())} / $${"%.2f".format(budgetGuardrail.getDailyLimitUsd())}") }
-
     var notifGranted by remember { mutableStateOf(PermissionManager.hasNotificationPermission(context)) }
     val notifLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -219,7 +237,6 @@ private fun AgentTab(
                             extractedText = "Survey | Next | What is your current occupation?"
                         )
                     )
-                    spendText = "$${"%.4f".format(budgetGuardrail.getCurrentSpendUsd())} / $${"%.2f".format(budgetGuardrail.getDailyLimitUsd())}"
                 }
             }) { Text("Simulate Survey") }
         }
@@ -227,30 +244,6 @@ private fun AgentTab(
         OutlinedButton(onClick = {
             context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }) { Text("Open Accessibility Settings") }
-
-        HorizontalDivider()
-
-        Text("Hybrid AI & Budget: $spendText", style = MaterialTheme.typography.titleMedium)
-        OutlinedTextField(
-            value = apiKeyInput,
-            onValueChange = { apiKeyInput = it },
-            label = { Text(if (apiKeySaved) "Gemini API Key (Saved)" else "Gemini API Key (Optional)") },
-            modifier = Modifier.fillMaxWidth()
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
-                if (apiKeyInput.isNotBlank()) {
-                    hybridAiRouter.saveApiKey(apiKeyInput)
-                    apiKeySaved = true
-                    apiKeyInput = ""
-                }
-            }) { Text("Save API Key") }
-
-            OutlinedButton(onClick = {
-                budgetGuardrail.resetDailySpend()
-                spendText = "$${"%.4f".format(budgetGuardrail.getCurrentSpendUsd())} / $${"%.2f".format(budgetGuardrail.getDailyLimitUsd())}"
-            }) { Text("Reset Budget") }
-        }
     }
 }
 
@@ -303,10 +296,15 @@ private fun ProfileTab(profileRepository: UserProfileRepository) {
 }
 
 @Composable
-private fun HistoryTab(auditLogRepository: AuditLogRepository) {
+private fun HistoryTab(
+    auditLogRepository: AuditLogRepository,
+    auditLogExporter: AuditLogExporter
+) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val logs by auditLogRepository.observeLogs().collectAsState(initial = emptyList())
     val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
+    var exportStatus by remember { mutableStateOf("") }
 
     Column(
         modifier = Modifier
@@ -320,14 +318,28 @@ private fun HistoryTab(auditLogRepository: AuditLogRepository) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Encrypted Audit Log (${logs.size})", style = MaterialTheme.typography.titleMedium)
-            OutlinedButton(onClick = { scope.launch { auditLogRepository.clearLogs() } }) {
-                Text("Clear")
+            Text("Audit Log (${logs.size})", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = {
+                    val json = auditLogExporter.toJson(logs)
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Audit Logs JSON", json))
+                    exportStatus = "Copied JSON to clipboard!"
+                }) { Text("Export") }
+
+                OutlinedButton(onClick = {
+                    scope.launch { auditLogRepository.clearLogs() }
+                    exportStatus = ""
+                }) { Text("Clear") }
             }
         }
 
+        if (exportStatus.isNotEmpty()) {
+            Text(exportStatus, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+        }
+
         if (logs.isEmpty()) {
-            Text("No actions logged yet. Approve or Reject a proposal from the Overlay to see logs here.")
+            Text("No actions logged yet.")
         } else {
             logs.forEach { entry ->
                 Card(modifier = Modifier.fillMaxWidth()) {
@@ -337,6 +349,84 @@ private fun HistoryTab(auditLogRepository: AuditLogRepository) {
                         Text("A: ${entry.proposedAnswer}", style = MaterialTheme.typography.bodySmall)
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsTab(
+    hybridAiRouter: HybridAiRouter,
+    budgetGuardrail: BudgetGuardrail,
+    appAllowlist: SurveyAppAllowlist,
+    secureStorage: SecureStorage
+) {
+    var apiKeyInput by remember { mutableStateOf("") }
+    var apiKeySaved by remember { mutableStateOf(hybridAiRouter.hasApiKey()) }
+    var spendText by remember { mutableStateOf("$${"%.4f".format(budgetGuardrail.getCurrentSpendUsd())} / $${"%.2f".format(budgetGuardrail.getDailyLimitUsd())}") }
+
+    var newPackageInput by remember { mutableStateOf("") }
+    var customList by remember { mutableStateOf(appAllowlist.getCustomPackages().toList()) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("Hybrid AI & Budget: $spendText", style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(
+            value = apiKeyInput,
+            onValueChange = { apiKeyInput = it },
+            label = { Text(if (apiKeySaved) "Gemini API Key (Saved)" else "Gemini API Key (Optional)") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                if (apiKeyInput.isNotBlank()) {
+                    hybridAiRouter.saveApiKey(apiKeyInput)
+                    apiKeySaved = true
+                    apiKeyInput = ""
+                }
+            }) { Text("Save API Key") }
+
+            OutlinedButton(onClick = {
+                budgetGuardrail.resetDailySpend()
+                spendText = "$${"%.4f".format(budgetGuardrail.getCurrentSpendUsd())} / $${"%.2f".format(budgetGuardrail.getDailyLimitUsd())}"
+            }) { Text("Reset Budget") }
+        }
+
+        HorizontalDivider()
+
+        Text("Custom Survey App Allowlist", style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(
+            value = newPackageInput,
+            onValueChange = { newPackageInput = it },
+            label = { Text("Package Name (e.g. com.attapoll.app)") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Button(onClick = {
+            if (newPackageInput.isNotBlank()) {
+                appAllowlist.addAllowedPackage(newPackageInput)
+                secureStorage.putString("custom_allowlist_csv", appAllowlist.exportCustomPackagesCsv())
+                customList = appAllowlist.getCustomPackages().toList()
+                newPackageInput = ""
+            }
+        }) { Text("Add to Allowlist") }
+
+        customList.forEach { pkg ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(pkg, style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = {
+                    appAllowlist.removeCustomPackage(pkg)
+                    secureStorage.putString("custom_allowlist_csv", appAllowlist.exportCustomPackagesCsv())
+                    customList = appAllowlist.getCustomPackages().toList()
+                }) { Text("Remove") }
             }
         }
     }

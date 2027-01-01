@@ -5,7 +5,7 @@ import javax.inject.Singleton
 
 @Singleton
 class SurveyAppAllowlist @Inject constructor() {
-    private val allowedPackages = mutableSetOf(
+    private val defaultPackages = setOf(
         "com.android.chrome",
         "org.mozilla.firefox",
         "com.microsoft.emmx",
@@ -14,16 +14,35 @@ class SurveyAppAllowlist @Inject constructor() {
         "com.demo.survey"
     )
 
+    private val customPackages = mutableSetOf<String>()
+
     fun isAllowed(packageName: String): Boolean {
-        return allowedPackages.contains(packageName.trim().lowercase())
+        val cleaned = packageName.trim().lowercase()
+        return defaultPackages.contains(cleaned) || customPackages.contains(cleaned)
     }
 
     fun addAllowedPackage(packageName: String) {
         val cleaned = packageName.trim().lowercase()
-        if (cleaned.isNotBlank()) {
-            allowedPackages.add(cleaned)
+        if (cleaned.isNotBlank() && !defaultPackages.contains(cleaned)) {
+            customPackages.add(cleaned)
         }
     }
 
-    fun getAllAllowed(): Set<String> = allowedPackages.toSet()
+    fun removeCustomPackage(packageName: String) {
+        customPackages.remove(packageName.trim().lowercase())
+    }
+
+    fun loadCustomPackagesFromCsv(csv: String?) {
+        if (csv.isNullOrBlank()) return
+        csv.split(",")
+            .map { it.trim().lowercase() }
+            .filter { it.isNotBlank() }
+            .forEach { addAllowedPackage(it) }
+    }
+
+    fun exportCustomPackagesCsv(): String = customPackages.joinToString(",")
+
+    fun getCustomPackages(): Set<String> = customPackages.toSet()
+
+    fun getAllAllowed(): Set<String> = defaultPackages + customPackages
 }
