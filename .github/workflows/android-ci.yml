@@ -37,6 +37,12 @@ jobs:
           name: ai-survey-agent-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
 
+      - name: Upload Room Schema 3.json
+        uses: actions/upload-artifact@v4
+        with:
+          name: room-schema-v3
+          path: app/schemas/com.aisurveyagent.core.database.AppDatabase/3.json
+
   instrumentation-tests:
     runs-on: ubuntu-latest
 
