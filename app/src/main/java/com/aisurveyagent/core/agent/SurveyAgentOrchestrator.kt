@@ -1,5 +1,6 @@
 package com.aisurveyagent.core.agent
 
+import com.aisurveyagent.core.accessibility.AutoFillCommandBus
 import com.aisurveyagent.core.accessibility.ScreenSnapshot
 import com.aisurveyagent.core.accessibility.SurveyQuestionDetector
 import com.aisurveyagent.core.ai.HybridAiRouter
@@ -43,7 +44,8 @@ class SurveyAgentOrchestrator @Inject constructor(
     private val profileRepository: UserProfileRepository,
     private val auditLogRepository: AuditLogRepository,
     private val agentStateManager: AgentStateManager,
-    private val overlayActionBus: OverlayActionBus
+    private val overlayActionBus: OverlayActionBus,
+    private val autoFillCommandBus: AutoFillCommandBus
 ) {
     private val logScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -72,10 +74,20 @@ class SurveyAgentOrchestrator @Inject constructor(
         )
     }
 
+    fun updateProposedAnswer(editedAnswer: String) {
+        _proposal.value = _proposal.value.copy(
+            proposedAnswer = editedAnswer,
+            status = ProposalStatus.WAITING_APPROVAL
+        )
+    }
+
     fun applyOverlayAction(action: OverlayAction) {
         val current = _proposal.value
         val newStatus = when (action) {
-            OverlayAction.APPROVED -> ProposalStatus.APPROVED
+            OverlayAction.APPROVED -> {
+                autoFillCommandBus.dispatch(current.proposedAnswer)
+                ProposalStatus.APPROVED
+            }
             OverlayAction.REJECTED -> ProposalStatus.REJECTED
             OverlayAction.EDIT_REQUESTED -> ProposalStatus.EDIT_REQUESTED
             OverlayAction.EMERGENCY_STOPPED -> ProposalStatus.IDLE
