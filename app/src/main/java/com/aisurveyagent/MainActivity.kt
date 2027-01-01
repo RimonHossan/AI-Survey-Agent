@@ -25,6 +25,7 @@ import com.aisurveyagent.core.accessibility.ScreenContextHolder
 import com.aisurveyagent.core.accessibility.ScreenSnapshot
 import com.aisurveyagent.core.accessibility.SurveyAppAllowlist
 import com.aisurveyagent.core.agent.AuditLogExporter
+import com.aisurveyagent.core.agent.AuditStatsCalculator
 import com.aisurveyagent.core.agent.SurveyAgentOrchestrator
 import com.aisurveyagent.core.ai.BudgetGuardrail
 import com.aisurveyagent.core.ai.HybridAiRouter
@@ -118,7 +119,7 @@ fun MainV13Dashboard(
             .navigationBarsPadding()
     ) {
         Text(
-            text = "AI Survey Agent v1.4",
+            text = "AI Survey Agent v1.5",
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
         )
@@ -305,6 +306,7 @@ private fun HistoryTab(
     val logs by auditLogRepository.observeLogs().collectAsState(initial = emptyList())
     val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
     var exportStatus by remember { mutableStateOf("") }
+    val stats = remember(logs) { AuditStatsCalculator.calculate(logs) }
 
     Column(
         modifier = Modifier
@@ -336,6 +338,14 @@ private fun HistoryTab(
 
         if (exportStatus.isNotEmpty()) {
             Text(exportStatus, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "Approved: ${stats.approved}  •  Rejected: ${stats.rejected}  •  Cache Hits: ${stats.cacheHits}",
+                modifier = Modifier.padding(12.dp),
+                style = MaterialTheme.typography.labelLarge
+            )
         }
 
         if (logs.isEmpty()) {

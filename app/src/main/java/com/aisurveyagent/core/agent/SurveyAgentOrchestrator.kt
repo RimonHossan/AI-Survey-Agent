@@ -45,7 +45,8 @@ class SurveyAgentOrchestrator @Inject constructor(
     private val auditLogRepository: AuditLogRepository,
     private val agentStateManager: AgentStateManager,
     private val overlayActionBus: OverlayActionBus,
-    private val autoFillCommandBus: AutoFillCommandBus
+    private val autoFillCommandBus: AutoFillCommandBus,
+    private val answerCache: SurveyAnswerCache
 ) {
     private val logScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -63,6 +64,19 @@ class SurveyAgentOrchestrator @Inject constructor(
             return
         }
 
+        // ১. আগে ক্যাশ চেক করবে (০ API খরচ)
+        val cached = answerCache.getCachedAnswer(detected.questionText)
+        if (cached != null) {
+            _proposal.value = AgentProposal(
+                question = detected.questionText,
+                proposedAnswer = cached,
+                source = "CACHE_HIT",
+                status = ProposalStatus.WAITING_APPROVAL
+            )
+            return
+        }
+
+        // ২. ক্যাশে না থাকলে Hybrid AI Router কল করবে
         val profile = profileRepository.observeProfile().firstOrNull()
         val result = hybridAiRouter.answerQuestion(detected.questionText, profile)
 
@@ -85,6 +99,7 @@ class SurveyAgentOrchestrator @Inject constructor(
         val current = _proposal.value
         val newStatus = when (action) {
             OverlayAction.APPROVED -> {
+                answerCache.putApprovedAnswer(current.question, current.proposedAnswer)
                 autoFillCommandBus.dispatch(current.proposedAnswer)
                 ProposalStatus.APPROVED
             }
