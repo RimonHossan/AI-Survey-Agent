@@ -6,6 +6,27 @@ plugins {
     alias(libs.plugins.hilt.android)
 }
 
+val releaseStoreFile = System.getenv("RELEASE_STORE_FILE")?.trim().orEmpty()
+val releaseStorePassword = System.getenv("RELEASE_STORE_PASSWORD")?.trim().orEmpty()
+val releaseKeyAlias = System.getenv("RELEASE_KEY_ALIAS")?.trim().orEmpty()
+val releaseKeyPassword = System.getenv("RELEASE_KEY_PASSWORD")?.trim().orEmpty()
+
+val signingEnvValues = listOf(
+    releaseStoreFile,
+    releaseStorePassword,
+    releaseKeyAlias,
+    releaseKeyPassword
+)
+val hasCompleteReleaseSigning = signingEnvValues.all { it.isNotEmpty() }
+val hasPartialReleaseSigning = signingEnvValues.any { it.isNotEmpty() } && !hasCompleteReleaseSigning
+
+if (hasPartialReleaseSigning) {
+    throw GradleException(
+        "Incomplete release signing configuration. Set all of: " +
+            "RELEASE_STORE_FILE, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS, RELEASE_KEY_PASSWORD."
+    )
+}
+
 android {
     namespace = "com.aisurveyagent"
     compileSdk = 36
@@ -20,9 +41,28 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (hasCompleteReleaseSigning) {
+            val keystoreFile = file(releaseStoreFile)
+            if (!keystoreFile.exists()) {
+                throw GradleException("Configured RELEASE_STORE_FILE does not exist.")
+            }
+            create("release") {
+                storeFile = keystoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            if (hasCompleteReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
