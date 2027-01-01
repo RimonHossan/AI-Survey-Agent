@@ -129,7 +129,7 @@ fun MainV13Dashboard(
             .navigationBarsPadding()
     ) {
         Text(
-            text = "AI Survey Agent v1.7",
+            text = "AI Survey Agent v1.8",
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
         )
@@ -218,7 +218,14 @@ private fun AgentTab(
         Text("Live Approval Pipeline", style = MaterialTheme.typography.titleMedium)
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Status: ${proposal.status} (${proposal.source.ifBlank { "-" }})", style = MaterialTheme.typography.labelLarge)
+                if (proposal.isAttentionCheck) {
+                    Text(
+                        text = "⚠️ ATTENTION CHECK DETECTED — Review carefully!",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+                Text("Status: ${proposal.status} • ${proposal.confidence} (${proposal.source.ifBlank { "-" }})", style = MaterialTheme.typography.labelLarge)
                 Text("Q: ${proposal.question}", style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(
                     value = editableAnswer,
