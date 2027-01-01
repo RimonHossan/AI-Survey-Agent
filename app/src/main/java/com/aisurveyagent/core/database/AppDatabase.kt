@@ -6,7 +6,7 @@ import androidx.room.RoomDatabase
 @Database(
     entities = [UserProfileEntity::class, AuditLogEntity::class, CachedAnswerEntity::class],
     version = 3,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun userProfileDao(): UserProfileDao
