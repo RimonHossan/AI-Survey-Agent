@@ -28,6 +28,17 @@ jobs:
       - name: Run Unit Tests
         run: gradle testDebugUnitTest
 
+      - name: Upload Unit Test Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Build Debug APK
         run: gradle assembleDebug
 
@@ -76,3 +87,14 @@ jobs:
           arch: x86_64
           profile: Nexus 6
           script: gradle kspDebugKotlin && gradle connectedDebugAndroidTest
+
+      - name: Upload Instrumentation Test Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: instrumentation-test-reports
+          path: |
+            app/build/reports/androidTests/connected/
+            app/build/outputs/androidTest-results/connected/
+          if-no-files-found: ignore
+          retention-days: 14
