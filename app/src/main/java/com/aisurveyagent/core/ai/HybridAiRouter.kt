@@ -26,8 +26,12 @@ class HybridAiRouter @Inject constructor(
     companion object {
         const val API_KEY_PREF = "gemini_api_key"
         const val MODEL_PREF = "gemini_model_name"
+        const val TONE_PREF = "gemini_answer_tone"
         const val MODEL_FLASH = "gemini-2.5-flash"
         const val MODEL_PRO = "gemini-2.5-pro"
+        const val TONE_CONCISE = "CONCISE"
+        const val TONE_DETAILED = "DETAILED"
+        const val TONE_PROFESSIONAL = "PROFESSIONAL"
     }
 
     fun saveApiKey(apiKey: String) {
@@ -43,6 +47,24 @@ class HybridAiRouter @Inject constructor(
     fun setSelectedModel(modelName: String) {
         if (modelName == MODEL_FLASH || modelName == MODEL_PRO) {
             secureStorage.putString(MODEL_PREF, modelName)
+        }
+    }
+
+    fun getAnswerTone(): String {
+        return secureStorage.getString(TONE_PREF)?.takeIf { it.isNotBlank() } ?: TONE_CONCISE
+    }
+
+    fun setAnswerTone(tone: String) {
+        if (tone in listOf(TONE_CONCISE, TONE_DETAILED, TONE_PROFESSIONAL)) {
+            secureStorage.putString(TONE_PREF, tone)
+        }
+    }
+
+    fun buildToneInstruction(tone: String): String {
+        return when (tone) {
+            TONE_DETAILED -> "Answer this survey question clearly in 2-3 helpful sentences"
+            TONE_PROFESSIONAL -> "Answer this survey question in a formal, professional tone in 1-2 sentences"
+            else -> "Answer this survey question concisely in 1 sentence"
         }
     }
 
@@ -98,7 +120,8 @@ class HybridAiRouter @Inject constructor(
                 "User Profile: Not provided."
             }
 
-            val promptText = "$profileContext Answer this survey question concisely in 1 sentence: $safeQuestion"
+            val toneInstruction = buildToneInstruction(getAnswerTone())
+            val promptText = "$profileContext $toneInstruction: $safeQuestion"
             val body = JSONObject().put(
                 "contents",
                 JSONArray().put(

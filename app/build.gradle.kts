@@ -14,8 +14,8 @@ android {
         applicationId = "com.aisurveyagent"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "1.6.0-alpha"
+        versionCode = 15
+        versionName = "1.7.0-alpha"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

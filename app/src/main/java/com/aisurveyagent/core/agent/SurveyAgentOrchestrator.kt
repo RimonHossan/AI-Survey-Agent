@@ -46,7 +46,8 @@ class SurveyAgentOrchestrator @Inject constructor(
     private val agentStateManager: AgentStateManager,
     private val overlayActionBus: OverlayActionBus,
     private val autoFillCommandBus: AutoFillCommandBus,
-    private val answerCache: SurveyAnswerCache
+    private val answerCache: SurveyAnswerCache,
+    private val quickReplyRuleEngine: QuickReplyRuleEngine
 ) {
     private val logScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -64,7 +65,7 @@ class SurveyAgentOrchestrator @Inject constructor(
             return
         }
 
-        // ১. আগে ক্যাশ চেক করবে (০ API খরচ)
+        // ১. আগে এনক্রিপ্টেড ক্যাশ চেক করবে (০ API খরচ)
         val cached = answerCache.getCachedAnswer(detected.questionText)
         if (cached != null) {
             _proposal.value = AgentProposal(
@@ -76,7 +77,19 @@ class SurveyAgentOrchestrator @Inject constructor(
             return
         }
 
-        // ২. ক্যাশে না থাকলে Hybrid AI Router কল করবে
+        // ২. এরপর লোকাল Quick-Reply Rule চেক করবে (০ API খরচ)
+        val ruleAnswer = quickReplyRuleEngine.match(detected.questionText)
+        if (ruleAnswer != null) {
+            _proposal.value = AgentProposal(
+                question = detected.questionText,
+                proposedAnswer = ruleAnswer,
+                source = "QUICK_RULE",
+                status = ProposalStatus.WAITING_APPROVAL
+            )
+            return
+        }
+
+        // ৩. ক্যাশ বা রুলে না থাকলে Hybrid AI Router কল করবে
         val profile = profileRepository.observeProfile().firstOrNull()
         val result = hybridAiRouter.answerQuestion(detected.questionText, profile)
 

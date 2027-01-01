@@ -27,6 +27,7 @@ import com.aisurveyagent.core.accessibility.SurveyAppAllowlist
 import com.aisurveyagent.core.agent.AuditLogExporter
 import com.aisurveyagent.core.agent.AuditStatsCalculator
 import com.aisurveyagent.core.agent.SurveyAgentOrchestrator
+import com.aisurveyagent.core.agent.QuickReplyRuleEngine
 import com.aisurveyagent.core.agent.SurveyAnswerCache
 import com.aisurveyagent.core.ai.BudgetGuardrail
 import com.aisurveyagent.core.ai.HybridAiRouter
@@ -62,6 +63,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var secureStorage: SecureStorage
     @Inject lateinit var auditLogExporter: AuditLogExporter
     @Inject lateinit var answerCache: SurveyAnswerCache
+    @Inject lateinit var quickReplyRuleEngine: QuickReplyRuleEngine
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -85,7 +87,8 @@ class MainActivity : ComponentActivity() {
                         appAllowlist = appAllowlist,
                         secureStorage = secureStorage,
                         auditLogExporter = auditLogExporter,
-                        answerCache = answerCache
+                        answerCache = answerCache,
+                        quickReplyRuleEngine = quickReplyRuleEngine
                     )
                 }
             }
@@ -106,7 +109,8 @@ fun MainV13Dashboard(
     appAllowlist: SurveyAppAllowlist,
     secureStorage: SecureStorage,
     auditLogExporter: AuditLogExporter,
-    answerCache: SurveyAnswerCache
+    answerCache: SurveyAnswerCache,
+    quickReplyRuleEngine: QuickReplyRuleEngine
 ) {
     val tabs = listOf("Agent", "Profile", "History", "Settings")
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -125,7 +129,7 @@ fun MainV13Dashboard(
             .navigationBarsPadding()
     ) {
         Text(
-            text = "AI Survey Agent v1.6",
+            text = "AI Survey Agent v1.7",
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
         )
@@ -156,7 +160,8 @@ fun MainV13Dashboard(
                 budgetGuardrail = budgetGuardrail,
                 appAllowlist = appAllowlist,
                 secureStorage = secureStorage,
-                answerCache = answerCache
+                answerCache = answerCache,
+                quickReplyRuleEngine = quickReplyRuleEngine
             )
         }
     }
@@ -377,7 +382,8 @@ private fun SettingsTab(
     budgetGuardrail: BudgetGuardrail,
     appAllowlist: SurveyAppAllowlist,
     secureStorage: SecureStorage,
-    answerCache: SurveyAnswerCache
+    answerCache: SurveyAnswerCache,
+    quickReplyRuleEngine: QuickReplyRuleEngine
 ) {
     var apiKeyInput by remember { mutableStateOf("") }
     var apiKeySaved by remember { mutableStateOf(hybridAiRouter.hasApiKey()) }
@@ -497,6 +503,69 @@ private fun SettingsTab(
                 answerCache.clear()
                 cacheCount = 0
             }) { Text("Clear Cache") }
+        }
+
+        HorizontalDivider()
+
+        var selectedTone by remember { mutableStateOf(hybridAiRouter.getAnswerTone()) }
+        Text("AI Answer Tone: $selectedTone", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                HybridAiRouter.TONE_CONCISE to "Concise",
+                HybridAiRouter.TONE_DETAILED to "Detailed",
+                HybridAiRouter.TONE_PROFESSIONAL to "Formal"
+            ).forEach { (toneKey, label) ->
+                FilterChip(
+                    selected = selectedTone == toneKey,
+                    onClick = {
+                        hybridAiRouter.setAnswerTone(toneKey)
+                        selectedTone = toneKey
+                    },
+                    label = { Text(label) }
+                )
+            }
+        }
+
+        HorizontalDivider()
+
+        var ruleKeyword by remember { mutableStateOf("") }
+        var ruleAnswer by remember { mutableStateOf("") }
+        var rulesMap by remember { mutableStateOf(quickReplyRuleEngine.getRules()) }
+
+        Text("Local Quick-Reply Rules (${rulesMap.size})", style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(
+            value = ruleKeyword,
+            onValueChange = { ruleKeyword = it },
+            label = { Text("Keyword (e.g. salary)") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = ruleAnswer,
+            onValueChange = { ruleAnswer = it },
+            label = { Text("Exact Answer (e.g. Prefer not to say)") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Button(onClick = {
+            if (ruleKeyword.isNotBlank() && ruleAnswer.isNotBlank()) {
+                quickReplyRuleEngine.addRule(ruleKeyword, ruleAnswer)
+                rulesMap = quickReplyRuleEngine.getRules()
+                ruleKeyword = ""
+                ruleAnswer = ""
+            }
+        }) { Text("Add Quick Rule") }
+
+        rulesMap.forEach { (k, v) ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(""$k" -> $v", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    quickReplyRuleEngine.removeRule(k)
+                    rulesMap = quickReplyRuleEngine.getRules()
+                }) { Text("Remove") }
+            }
         }
     }
 }
