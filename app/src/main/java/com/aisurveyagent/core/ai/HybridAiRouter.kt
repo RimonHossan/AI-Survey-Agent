@@ -161,6 +161,7 @@ open class HybridAiRouter @Inject constructor(
 
     fun classifyHttpError(statusCode: Int): AiErrorCategory {
         return when (statusCode) {
+            in Int.MIN_VALUE..0 -> AiErrorCategory.NETWORK_ERROR
             401, 403 -> AiErrorCategory.AUTH_ERROR
             429 -> AiErrorCategory.RATE_LIMIT
             in 500..599 -> AiErrorCategory.SERVER_ERROR
