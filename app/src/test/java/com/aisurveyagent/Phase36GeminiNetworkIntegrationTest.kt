@@ -211,9 +211,10 @@ class Phase36GeminiNetworkIntegrationTest {
 
     @Test
     fun aud012_networkDisconnection_mapsToNetworkError() = runTest {
-        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
+        val router = createRouter()
+        server.shutdown()
 
-        val result = createRouter().answerQuestion("What is your age?", sampleProfile)
+        val result = router.answerQuestion("What is your age?", sampleProfile)
 
         assertEquals("LOCAL_FALLBACK", result.source)
         assertEquals(AiErrorCategory.NETWORK_ERROR, result.errorCategory)
