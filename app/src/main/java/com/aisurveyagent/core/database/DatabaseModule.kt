@@ -40,6 +40,9 @@ object DatabaseModule {
 
     @Provides
     fun provideAuditLogDao(db: AppDatabase): AuditLogDao = db.auditLogDao()
+
+    @Provides
+    fun provideCachedAnswerDao(db: AppDatabase): CachedAnswerDao = db.cachedAnswerDao()
 }
 
 @Module

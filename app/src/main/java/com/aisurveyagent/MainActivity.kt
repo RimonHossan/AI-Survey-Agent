@@ -27,6 +27,7 @@ import com.aisurveyagent.core.accessibility.SurveyAppAllowlist
 import com.aisurveyagent.core.agent.AuditLogExporter
 import com.aisurveyagent.core.agent.AuditStatsCalculator
 import com.aisurveyagent.core.agent.SurveyAgentOrchestrator
+import com.aisurveyagent.core.agent.SurveyAnswerCache
 import com.aisurveyagent.core.ai.BudgetGuardrail
 import com.aisurveyagent.core.ai.HybridAiRouter
 import com.aisurveyagent.core.overlay.FloatingOverlayService
@@ -60,6 +61,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var appAllowlist: SurveyAppAllowlist
     @Inject lateinit var secureStorage: SecureStorage
     @Inject lateinit var auditLogExporter: AuditLogExporter
+    @Inject lateinit var answerCache: SurveyAnswerCache
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -82,7 +84,8 @@ class MainActivity : ComponentActivity() {
                         orchestrator = orchestrator,
                         appAllowlist = appAllowlist,
                         secureStorage = secureStorage,
-                        auditLogExporter = auditLogExporter
+                        auditLogExporter = auditLogExporter,
+                        answerCache = answerCache
                     )
                 }
             }
@@ -102,11 +105,14 @@ fun MainV13Dashboard(
     orchestrator: SurveyAgentOrchestrator,
     appAllowlist: SurveyAppAllowlist,
     secureStorage: SecureStorage,
-    auditLogExporter: AuditLogExporter
+    auditLogExporter: AuditLogExporter,
+    answerCache: SurveyAnswerCache
 ) {
     val tabs = listOf("Agent", "Profile", "History", "Settings")
     var selectedTab by remember { mutableIntStateOf(0) }
     val screenSnapshot by screenContextHolder.snapshot.collectAsState()
+
+    LaunchedEffect(Unit) { answerCache.warmUp() }
 
     LaunchedEffect(screenSnapshot) {
         orchestrator.processScreen(screenSnapshot)
@@ -119,7 +125,7 @@ fun MainV13Dashboard(
             .navigationBarsPadding()
     ) {
         Text(
-            text = "AI Survey Agent v1.5",
+            text = "AI Survey Agent v1.6",
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
         )
@@ -149,7 +155,8 @@ fun MainV13Dashboard(
                 hybridAiRouter = hybridAiRouter,
                 budgetGuardrail = budgetGuardrail,
                 appAllowlist = appAllowlist,
-                secureStorage = secureStorage
+                secureStorage = secureStorage,
+                answerCache = answerCache
             )
         }
     }
@@ -369,7 +376,8 @@ private fun SettingsTab(
     hybridAiRouter: HybridAiRouter,
     budgetGuardrail: BudgetGuardrail,
     appAllowlist: SurveyAppAllowlist,
-    secureStorage: SecureStorage
+    secureStorage: SecureStorage,
+    answerCache: SurveyAnswerCache
 ) {
     var apiKeyInput by remember { mutableStateOf("") }
     var apiKeySaved by remember { mutableStateOf(hybridAiRouter.hasApiKey()) }
@@ -474,6 +482,21 @@ private fun SettingsTab(
                     customList = appAllowlist.getCustomPackages().toList()
                 }) { Text("Remove") }
             }
+        }
+
+        HorizontalDivider()
+
+        var cacheCount by remember { mutableIntStateOf(answerCache.size()) }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Encrypted Answer Cache: $cacheCount", style = MaterialTheme.typography.titleMedium)
+            OutlinedButton(onClick = {
+                answerCache.clear()
+                cacheCount = 0
+            }) { Text("Clear Cache") }
         }
     }
 }
