@@ -5,7 +5,7 @@ import javax.inject.Singleton
 
 @Singleton
 class SurveyAppAllowlist @Inject constructor() {
-    private val allowedPackages = setOf(
+    private val allowedPackages = mutableSetOf(
         "com.android.chrome",
         "org.mozilla.firefox",
         "com.microsoft.emmx",
@@ -15,6 +15,15 @@ class SurveyAppAllowlist @Inject constructor() {
     )
 
     fun isAllowed(packageName: String): Boolean {
-        return allowedPackages.contains(packageName.lowercase())
+        return allowedPackages.contains(packageName.trim().lowercase())
     }
+
+    fun addAllowedPackage(packageName: String) {
+        val cleaned = packageName.trim().lowercase()
+        if (cleaned.isNotBlank()) {
+            allowedPackages.add(cleaned)
+        }
+    }
+
+    fun getAllAllowed(): Set<String> = allowedPackages.toSet()
 }

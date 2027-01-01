@@ -1,5 +1,6 @@
 package com.aisurveyagent.core.overlay
 
+import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -8,6 +9,7 @@ import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -62,6 +64,7 @@ class FloatingOverlayService : Service() {
         }
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun showOverlayView() {
         val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -77,9 +80,9 @@ class FloatingOverlayService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.END
-            x = 16
-            y = 160
+            gravity = Gravity.TOP or Gravity.START
+            x = 40
+            y = 180
         }
 
         val container = LinearLayout(this).apply {
@@ -88,10 +91,35 @@ class FloatingOverlayService : Service() {
             setPadding(20, 16, 20, 16)
         }
 
+        // Draggable Header
+        var initialX = 0
+        var initialY = 0
+        var initialTouchX = 0f
+        var initialTouchY = 0f
+
         val header = TextView(this).apply {
-            text = "AI Survey Agent"
+            text = "⠿ AI Survey Agent (Drag)"
             setTextColor(Color.WHITE)
-            textSize = 14f
+            textSize = 13f
+            setPadding(0, 4, 0, 8)
+            setOnTouchListener { _, event ->
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        initialX = params.x
+                        initialY = params.y
+                        initialTouchX = event.rawX
+                        initialTouchY = event.rawY
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        params.x = initialX + (event.rawX - initialTouchX).toInt()
+                        params.y = initialY + (event.rawY - initialTouchY).toInt()
+                        windowManager?.updateViewLayout(container, params)
+                        true
+                    }
+                    else -> false
+                }
+            }
         }
         container.addView(header)
 
@@ -100,7 +128,7 @@ class FloatingOverlayService : Service() {
             setTextColor(Color.parseColor("#CFD8DC"))
             textSize = 11f
             maxWidth = 520
-            setPadding(0, 8, 0, 8)
+            setPadding(0, 6, 0, 8)
         }
         proposalTextView = proposalView
         container.addView(proposalView)
