@@ -11,14 +11,18 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class SurveyAnswerCache private constructor(
+class SurveyAnswerCache {
     private val dao: CachedAnswerDao?
-) {
+
     @Inject
-    constructor(dao: CachedAnswerDao) : this(dao as CachedAnswerDao?)
+    constructor(dao: CachedAnswerDao) {
+        this.dao = dao
+    }
 
     // Unit test helper constructor (in-memory only)
-    constructor() : this(null)
+    constructor() {
+        this.dao = null
+    }
 
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val cache = ConcurrentHashMap<String, String>()
