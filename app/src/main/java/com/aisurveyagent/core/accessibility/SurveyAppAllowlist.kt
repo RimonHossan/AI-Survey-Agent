@@ -14,18 +14,35 @@ class SurveyAppAllowlist @Inject constructor() {
         "com.demo.survey"
     )
 
+    private val popularSurveyPresets = setOf(
+        "com.attapoll.app",
+        "com.prodege.swagbucksanswer",
+        "net.bitburst.pollpay",
+        "com.yandex.toloka.androidapp",
+        "com.surveyjunkie.app"
+    )
+
     private val customPackages = mutableSetOf<String>()
 
     fun isAllowed(packageName: String): Boolean {
         val cleaned = packageName.trim().lowercase()
+        if (SensitiveAppShield.isSensitivePackage(cleaned)) return false
         return defaultPackages.contains(cleaned) || customPackages.contains(cleaned)
     }
 
-    fun addAllowedPackage(packageName: String) {
+    fun addAllowedPackage(packageName: String): Boolean {
         val cleaned = packageName.trim().lowercase()
-        if (cleaned.isNotBlank() && !defaultPackages.contains(cleaned)) {
-            customPackages.add(cleaned)
+        if (cleaned.isBlank() || SensitiveAppShield.isSensitivePackage(cleaned)) return false
+        if (defaultPackages.contains(cleaned)) return false
+        return customPackages.add(cleaned)
+    }
+
+    fun addPopularSurveyPresets(): Int {
+        var added = 0
+        popularSurveyPresets.forEach { pkg ->
+            if (addAllowedPackage(pkg)) added++
         }
+        return added
     }
 
     fun removeCustomPackage(packageName: String) {

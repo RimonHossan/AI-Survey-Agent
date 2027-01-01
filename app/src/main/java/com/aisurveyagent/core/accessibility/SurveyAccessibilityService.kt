@@ -7,6 +7,8 @@ import android.content.Context
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.aisurveyagent.core.overlay.OverlayAction
+import com.aisurveyagent.core.overlay.OverlayActionBus
 import com.aisurveyagent.core.service.AgentRunState
 import com.aisurveyagent.core.service.AgentStateManager
 import dagger.hilt.android.AndroidEntryPoint
@@ -24,6 +26,8 @@ class SurveyAccessibilityService : AccessibilityService() {
     @Inject lateinit var agentStateManager: AgentStateManager
     @Inject lateinit var autoFillCommandBus: AutoFillCommandBus
     @Inject lateinit var appAllowlist: SurveyAppAllowlist
+    @Inject lateinit var eventDebouncer: ScreenEventDebouncer
+    @Inject lateinit var overlayActionBus: OverlayActionBus
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -42,19 +46,26 @@ class SurveyAccessibilityService : AccessibilityService() {
         if (agentStateManager.state.value == AgentRunState.EMERGENCY_STOPPED) return
         val root = rootInActiveWindow ?: return
         val pkg = root.packageName?.toString() ?: return
-        if (pkg == packageName || !appAllowlist.isAllowed(pkg)) return
+        if (pkg == packageName) return
+        if (SensitiveAppShield.isSensitivePackage(pkg)) {
+            if (!overlayActionBus.isPaused.value) {
+                overlayActionBus.emit(OverlayAction.PAUSED)
+            }
+            return
+        }
+        if (!appAllowlist.isAllowed(pkg)) return
 
         val collected = StringBuilder()
         collectText(root, collected, maxChars = 400)
-        if (collected.isNotBlank()) {
-            screenContextHolder.update(pkg, collected.toString().trim())
+        val extracted = collected.toString().trim()
+        if (eventDebouncer.shouldProcess(pkg, extracted)) {
+            screenContextHolder.update(pkg, extracted)
         }
     }
 
     private fun performAutoFillOrClick(answerText: String) {
         val root = rootInActiveWindow
         if (root != null) {
-            // ১. প্রথমে টেক্সট ইনপুট ফিল্ড খুঁজবে
             val editableNode = findEditableNode(root)
             if (editableNode != null) {
                 val args = Bundle().apply {
@@ -63,14 +74,12 @@ class SurveyAccessibilityService : AccessibilityService() {
                 if (editableNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return
             }
 
-            // ২. টেক্সট ফিল্ড না থাকলে ম্যাচিং Multiple-Choice অপশন ক্লিক করবে
             val matchingOption = findMatchingClickableNode(root, answerText.lowercase())
             if (matchingOption != null) {
                 if (matchingOption.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
             }
         }
 
-        // ৩. কোনোটিই না পেলে ক্লিপবোর্ডে কপি করবে
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("AI Survey Answer", answerText))
     }

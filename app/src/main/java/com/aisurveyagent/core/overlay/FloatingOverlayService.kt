@@ -30,6 +30,7 @@ class FloatingOverlayService : Service() {
 
     @Inject lateinit var overlayActionBus: OverlayActionBus
     @Inject lateinit var orchestrator: SurveyAgentOrchestrator
+    @Inject lateinit var overlayPreferences: OverlayPreferences
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var windowManager: WindowManager? = null
@@ -93,6 +94,7 @@ class FloatingOverlayService : Service() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#E61E1E2E"))
             setPadding(20, 16, 20, 16)
+            alpha = overlayPreferences.toAlphaFloat()
         }
 
         // Draggable Header

@@ -24,17 +24,26 @@ import androidx.compose.ui.unit.dp
 import com.aisurveyagent.core.accessibility.ScreenContextHolder
 import com.aisurveyagent.core.accessibility.ScreenSnapshot
 import com.aisurveyagent.core.accessibility.SurveyAppAllowlist
+import com.aisurveyagent.core.agent.AgentConfigBackupManager
 import com.aisurveyagent.core.agent.AuditLogExporter
+import com.aisurveyagent.core.agent.AuditLogFilter
 import com.aisurveyagent.core.agent.AuditStatsCalculator
+import com.aisurveyagent.core.agent.DailyGoalTracker
+import com.aisurveyagent.core.agent.ProfileCompletenessEvaluator
+import com.aisurveyagent.core.agent.SessionSummaryFormatter
 import com.aisurveyagent.core.agent.QuickReplyRuleEngine
 import com.aisurveyagent.core.agent.SurveyAgentOrchestrator
 import com.aisurveyagent.core.agent.SurveyAnswerCache
+import com.aisurveyagent.core.agent.DiagnosticsSnapshot
 import com.aisurveyagent.core.agent.SurveyPacingGuardrail
+import com.aisurveyagent.core.agent.SystemDiagnosticsGenerator
 import com.aisurveyagent.core.ai.BudgetGuardrail
 import com.aisurveyagent.core.ai.HybridAiRouter
 import com.aisurveyagent.core.overlay.FloatingOverlayService
 import com.aisurveyagent.core.overlay.OverlayActionBus
+import com.aisurveyagent.core.overlay.OverlayPreferences
 import com.aisurveyagent.core.permissions.PermissionManager
+import com.aisurveyagent.core.permissions.SystemReadinessChecker
 import com.aisurveyagent.core.security.SecureStorage
 import com.aisurveyagent.core.service.AgentForegroundService
 import com.aisurveyagent.core.service.AgentStateManager
@@ -66,6 +75,9 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var answerCache: SurveyAnswerCache
     @Inject lateinit var quickReplyRuleEngine: QuickReplyRuleEngine
     @Inject lateinit var pacingGuardrail: SurveyPacingGuardrail
+    @Inject lateinit var configBackupManager: AgentConfigBackupManager
+    @Inject lateinit var overlayPreferences: OverlayPreferences
+    @Inject lateinit var dailyGoalTracker: DailyGoalTracker
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -91,7 +103,10 @@ class MainActivity : ComponentActivity() {
                         auditLogExporter = auditLogExporter,
                         answerCache = answerCache,
                         quickReplyRuleEngine = quickReplyRuleEngine,
-                        pacingGuardrail = pacingGuardrail
+                        pacingGuardrail = pacingGuardrail,
+                        configBackupManager = configBackupManager,
+                        overlayPreferences = overlayPreferences,
+                        dailyGoalTracker = dailyGoalTracker
                     )
                 }
             }
@@ -114,11 +129,16 @@ fun MainV19Dashboard(
     auditLogExporter: AuditLogExporter,
     answerCache: SurveyAnswerCache,
     quickReplyRuleEngine: QuickReplyRuleEngine,
-    pacingGuardrail: SurveyPacingGuardrail
+    pacingGuardrail: SurveyPacingGuardrail,
+    configBackupManager: AgentConfigBackupManager,
+    overlayPreferences: OverlayPreferences,
+    dailyGoalTracker: DailyGoalTracker
 ) {
     val tabs = listOf("Agent", "Profile", "History", "Settings")
     var selectedTab by remember { mutableIntStateOf(0) }
     val screenSnapshot by screenContextHolder.snapshot.collectAsState()
+    val savedProfile by profileRepository.observeProfile().collectAsState(initial = null)
+    val hasProfile = !savedProfile?.occupation.isNullOrBlank() || !savedProfile?.fullName.isNullOrBlank()
 
     LaunchedEffect(Unit) {
         answerCache.warmUp()
@@ -135,7 +155,7 @@ fun MainV19Dashboard(
             .navigationBarsPadding()
     ) {
         Text(
-            text = "AI Survey Agent v1.9",
+            text = "AI Survey Agent v3.3",
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
         )
@@ -154,7 +174,8 @@ fun MainV19Dashboard(
             0 -> AgentTab(
                 agentStateManager = agentStateManager,
                 overlayActionBus = overlayActionBus,
-                orchestrator = orchestrator
+                orchestrator = orchestrator,
+                hasProfile = hasProfile
             )
             1 -> ProfileTab(profileRepository = profileRepository)
             2 -> HistoryTab(
@@ -168,7 +189,10 @@ fun MainV19Dashboard(
                 secureStorage = secureStorage,
                 answerCache = answerCache,
                 quickReplyRuleEngine = quickReplyRuleEngine,
-                pacingGuardrail = pacingGuardrail
+                pacingGuardrail = pacingGuardrail,
+                configBackupManager = configBackupManager,
+                overlayPreferences = overlayPreferences,
+                dailyGoalTracker = dailyGoalTracker
             )
         }
     }
@@ -178,7 +202,8 @@ fun MainV19Dashboard(
 private fun AgentTab(
     agentStateManager: AgentStateManager,
     overlayActionBus: OverlayActionBus,
-    orchestrator: SurveyAgentOrchestrator
+    orchestrator: SurveyAgentOrchestrator,
+    hasProfile: Boolean
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -192,6 +217,13 @@ private fun AgentTab(
         ActivityResultContracts.RequestPermission()
     ) { granted -> notifGranted = granted }
 
+    val readiness = SystemReadinessChecker.evaluate(
+        notificationReady = notifGranted,
+        overlayReady = PermissionManager.hasOverlayPermission(context),
+        accessibilityReady = SystemReadinessChecker.isAccessibilityServiceEnabled(context),
+        profileReady = hasProfile
+    )
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -200,8 +232,20 @@ private fun AgentTab(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            val statusLine = if (readiness.isFullyReady) {
+                "✅ System Ready (4/4)"
+            } else {
+                "⚠️ Setup ${readiness.completedCount}/${readiness.totalCount} • Missing: ${readiness.missingItems().joinToString(", ")}"
+            }
+            Text(
+                text = statusLine,
+                modifier = Modifier.padding(12.dp),
+                style = MaterialTheme.typography.labelLarge
+            )
+        }
         Text(
-            text = "State: $agentState | Approved: ${proposal.sessionApprovedCount} | Action: $lastOverlayAction",
+            text = "State: $agentState | Session: ${proposal.sessionApprovedCount} | Today: ${proposal.dailyApprovedCount}/${proposal.dailyGoal}",
             style = MaterialTheme.typography.bodySmall
         )
 
@@ -236,7 +280,7 @@ private fun AgentTab(
                     )
                 }
                 Text(
-                    text = "Status: ${proposal.status} • ${proposal.confidence} (${proposal.source.ifBlank { "-" }})",
+                    text = "Status: ${proposal.status} • ${proposal.questionType} • ${proposal.confidence} (${proposal.source.ifBlank { "-" }})",
                     style = MaterialTheme.typography.labelLarge
                 )
                 if (proposal.pacingWarning.isNotEmpty()) {
@@ -246,6 +290,20 @@ private fun AgentTab(
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
+                if (proposal.qualityNote.isNotEmpty()) {
+                    Text(
+                        text = proposal.qualityNote,
+                        color = MaterialTheme.colorScheme.secondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                if (proposal.breakReminder.isNotEmpty()) {
+                    Text(
+                        text = proposal.breakReminder,
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
                 Text("Q: ${proposal.question}", style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(
                     value = editableAnswer,
@@ -253,10 +311,26 @@ private fun AgentTab(
                     label = { Text("Proposed Answer (Editable)") },
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedButton(
-                    onClick = { orchestrator.updateProposedAnswer(editableAnswer) },
-                    modifier = Modifier.align(Alignment.End)
-                ) { Text("Update Proposal") }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                ) {
+                    TextButton(onClick = { orchestrator.resetSession() }) {
+                        Text("Reset")
+                    }
+                    OutlinedButton(onClick = {
+                        scope.launch { orchestrator.regenerateCurrentProposal() }
+                    }) { Text("Regenerate") }
+                    OutlinedButton(
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("Survey Answer", editableAnswer))
+                        }
+                    ) { Text("Copy") }
+                    OutlinedButton(
+                        onClick = { orchestrator.updateProposedAnswer(editableAnswer) }
+                    ) { Text("Update") }
+                }
             }
         }
 
@@ -281,9 +355,22 @@ private fun AgentTab(
             }) { Text("Simulate Survey") }
         }
 
-        OutlinedButton(onClick = {
-            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }) { Text("Open Accessibility Settings") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                scope.launch {
+                    orchestrator.processScreen(
+                        ScreenSnapshot(
+                            packageName = "com.demo.survey",
+                            extractedText = "Attention Check | To show you are paying attention, please select Strongly Agree."
+                        )
+                    )
+                }
+            }) { Text("Simulate Trap") }
+
+            OutlinedButton(onClick = {
+                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }) { Text("Accessibility") }
+        }
     }
 }
 
@@ -306,6 +393,22 @@ private fun ProfileTab(profileRepository: UserProfileRepository) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Encrypted User Profile (SQLCipher)", style = MaterialTheme.typography.titleMedium)
+
+        val completeness = ProfileCompletenessEvaluator.evaluate(
+            UserProfile(fullName = fullName, age = age, occupation = occupation, country = country)
+        )
+        Card(modifier = Modifier.fillMaxWidth()) {
+            val summary = if (completeness.missingFields.isEmpty()) {
+                "✅ Profile Complete (100%)"
+            } else {
+                "Profile ${completeness.percent}% • Missing: ${completeness.missingFields.joinToString(", ")}"
+            }
+            Text(
+                text = summary,
+                modifier = Modifier.padding(12.dp),
+                style = MaterialTheme.typography.labelLarge
+            )
+        }
 
         OutlinedTextField(value = fullName, onValueChange = { fullName = it }, label = { Text("Full Name") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(value = age, onValueChange = { age = it }, label = { Text("Age") }, modifier = Modifier.fillMaxWidth())
@@ -346,6 +449,11 @@ private fun HistoryTab(
     val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
     var exportStatus by remember { mutableStateOf("") }
     val stats = remember(logs) { AuditStatsCalculator.calculate(logs) }
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedFilter by remember { mutableStateOf(AuditLogFilter.FILTER_ALL) }
+    val filteredLogs = remember(logs, selectedFilter, searchQuery) {
+        AuditLogFilter.filter(logs, selectedFilter, searchQuery)
+    }
 
     Column(
         modifier = Modifier
@@ -362,11 +470,18 @@ private fun HistoryTab(
             Text("Audit Log (${logs.size})", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(onClick = {
+                    val summary = SessionSummaryFormatter.format(stats)
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Session Summary", summary))
+                    exportStatus = "Copied Summary to clipboard!"
+                }) { Text("Summary") }
+
+                OutlinedButton(onClick = {
                     val json = auditLogExporter.toJson(logs)
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboard.setPrimaryClip(ClipData.newPlainText("Audit Logs JSON", json))
                     exportStatus = "Copied JSON to clipboard!"
-                }) { Text("Export") }
+                }) { Text("JSON") }
 
                 OutlinedButton(onClick = {
                     scope.launch { auditLogRepository.clearLogs() }
@@ -387,10 +502,31 @@ private fun HistoryTab(
             )
         }
 
-        if (logs.isEmpty()) {
-            Text("No actions logged yet.")
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            label = { Text("Search question, answer, or source") },
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                AuditLogFilter.FILTER_ALL to "All",
+                AuditLogFilter.FILTER_APPROVED to "Approved",
+                AuditLogFilter.FILTER_REJECTED to "Rejected"
+            ).forEach { (key, label) ->
+                FilterChip(
+                    selected = selectedFilter == key,
+                    onClick = { selectedFilter = key },
+                    label = { Text(label) }
+                )
+            }
+        }
+
+        if (filteredLogs.isEmpty()) {
+            Text(if (logs.isEmpty()) "No actions logged yet." else "No matching logs found.")
         } else {
-            logs.forEach { entry ->
+            filteredLogs.forEach { entry ->
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("${timeFormat.format(Date(entry.timestampMillis))} • ${entry.action} (${entry.source})", style = MaterialTheme.typography.labelMedium)
@@ -411,7 +547,10 @@ private fun SettingsTab(
     secureStorage: SecureStorage,
     answerCache: SurveyAnswerCache,
     quickReplyRuleEngine: QuickReplyRuleEngine,
-    pacingGuardrail: SurveyPacingGuardrail
+    pacingGuardrail: SurveyPacingGuardrail,
+    configBackupManager: AgentConfigBackupManager,
+    overlayPreferences: OverlayPreferences,
+    dailyGoalTracker: DailyGoalTracker
 ) {
     var apiKeyInput by remember { mutableStateOf("") }
     var apiKeySaved by remember { mutableStateOf(hybridAiRouter.hasApiKey()) }
@@ -587,14 +726,22 @@ private fun SettingsTab(
             label = { Text("Package Name (e.g. com.attapoll.app)") },
             modifier = Modifier.fillMaxWidth()
         )
-        Button(onClick = {
-            if (newPackageInput.isNotBlank()) {
-                appAllowlist.addAllowedPackage(newPackageInput)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                if (newPackageInput.isNotBlank()) {
+                    appAllowlist.addAllowedPackage(newPackageInput)
+                    secureStorage.putString("custom_allowlist_csv", appAllowlist.exportCustomPackagesCsv())
+                    customList = appAllowlist.getCustomPackages().toList()
+                    newPackageInput = ""
+                }
+            }) { Text("Add Package") }
+
+            OutlinedButton(onClick = {
+                appAllowlist.addPopularSurveyPresets()
                 secureStorage.putString("custom_allowlist_csv", appAllowlist.exportCustomPackagesCsv())
                 customList = appAllowlist.getCustomPackages().toList()
-                newPackageInput = ""
-            }
-        }) { Text("Add to Allowlist") }
+            }) { Text("Add Popular Presets") }
+        }
 
         customList.forEach { pkg ->
             Row(
@@ -609,6 +756,154 @@ private fun SettingsTab(
                     customList = appAllowlist.getCustomPackages().toList()
                 }) { Text("Remove") }
             }
+        }
+
+        HorizontalDivider()
+
+        val settingsContext = LocalContext.current
+        var backupInput by remember { mutableStateOf("") }
+        var backupStatus by remember { mutableStateOf("") }
+
+        Text("Config Backup & Restore (No API Key)", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                val exported = configBackupManager.exportBackup()
+                val clipboard = settingsContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("AI Survey Agent Config", exported))
+                backupStatus = "Backup copied to clipboard!"
+            }) { Text("Copy Backup") }
+
+            Button(onClick = {
+                val count = configBackupManager.restoreBackup(backupInput)
+                selectedModel = hybridAiRouter.getSelectedModel()
+                selectedTone = hybridAiRouter.getAnswerTone()
+                limitInput = "%.2f".format(Locale.US, budgetGuardrail.getDailyLimitUsd())
+                pacingSecInput = pacingGuardrail.getMinSecondsPerQuestion().toString()
+                customList = appAllowlist.getCustomPackages().toList()
+                rulesMap = quickReplyRuleEngine.getRules()
+                backupStatus = "Restored $count settings!"
+            }) { Text("Restore") }
+        }
+        OutlinedTextField(
+            value = backupInput,
+            onValueChange = { backupInput = it },
+            label = { Text("Paste Backup Text to Restore") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (backupStatus.isNotEmpty()) {
+            Text(backupStatus, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+        }
+
+        HorizontalDivider()
+
+        var opacityPercent by remember { mutableIntStateOf(overlayPreferences.getOpacityPercent()) }
+        Text("Overlay Opacity: $opacityPercent%", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(100, 85, 65).forEach { pct ->
+                FilterChip(
+                    selected = opacityPercent == pct,
+                    onClick = {
+                        overlayPreferences.setOpacityPercent(pct)
+                        opacityPercent = pct
+                    },
+                    label = { Text("$pct%") }
+                )
+            }
+        }
+
+        HorizontalDivider()
+
+        var selectedLang by remember { mutableStateOf(hybridAiRouter.getAnswerLanguage()) }
+        Text("AI Answer Language: $selectedLang", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                HybridAiRouter.LANG_AUTO to "Auto",
+                HybridAiRouter.LANG_ENGLISH to "English",
+                HybridAiRouter.LANG_BENGALI to "Bengali"
+            ).forEach { (langKey, label) ->
+                FilterChip(
+                    selected = selectedLang == langKey,
+                    onClick = {
+                        hybridAiRouter.setAnswerLanguage(langKey)
+                        selectedLang = langKey
+                    },
+                    label = { Text(label) }
+                )
+            }
+        }
+
+        HorizontalDivider()
+
+        var dailyGoalInput by remember { mutableStateOf(dailyGoalTracker.getDailyGoal().toString()) }
+        Text("Daily Approval Goal (Today: ${dailyGoalTracker.getTodayCount()}/${dailyGoalTracker.getDailyGoal()})", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = dailyGoalInput,
+                onValueChange = { dailyGoalInput = it },
+                label = { Text("Daily Target (1-500)") },
+                modifier = Modifier.weight(1f)
+            )
+            Button(onClick = {
+                dailyGoalInput.toIntOrNull()?.let { dailyGoalTracker.setDailyGoal(it) }
+            }) { Text("Save") }
+        }
+
+        HorizontalDivider()
+
+        var diagStatus by remember { mutableStateOf("") }
+        Text("System Diagnostics (v3.0)", style = MaterialTheme.typography.titleMedium)
+        OutlinedButton(onClick = {
+            val report = SystemDiagnosticsGenerator.generate(
+                DiagnosticsSnapshot(
+                    appVersion = "3.0.0",
+                    apiKeyConfigured = hybridAiRouter.hasApiKey(),
+                    selectedModel = hybridAiRouter.getSelectedModel(),
+                    answerTone = hybridAiRouter.getAnswerTone(),
+                    answerLanguage = hybridAiRouter.getAnswerLanguage(),
+                    dailySpendUsd = budgetGuardrail.getCurrentSpendUsd(),
+                    dailyLimitUsd = budgetGuardrail.getDailyLimitUsd(),
+                    minPacingSeconds = pacingGuardrail.getMinSecondsPerQuestion(),
+                    todayApproved = dailyGoalTracker.getTodayCount(),
+                    dailyGoal = dailyGoalTracker.getDailyGoal(),
+                    cacheSize = answerCache.size(),
+                    quickRulesCount = quickReplyRuleEngine.getRules().size,
+                    customAllowlistCount = appAllowlist.getCustomPackages().size,
+                    overlayOpacityPercent = overlayPreferences.getOpacityPercent()
+                )
+            )
+            val clipboard = settingsContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("AI Survey Agent Diagnostics", report))
+            diagStatus = "Diagnostics copied to clipboard!"
+        }) { Text("Copy Diagnostics Report") }
+        if (diagStatus.isNotEmpty()) {
+            Text(diagStatus, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+        }
+
+        HorizontalDivider()
+
+        var customInstructionInput by remember { mutableStateOf(hybridAiRouter.getCustomInstruction()) }
+        var customInstructionSaved by remember { mutableStateOf("") }
+        Text("Custom AI Instruction (Optional)", style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(
+            value = customInstructionInput,
+            onValueChange = { customInstructionInput = it },
+            label = { Text("e.g. Answer from a tech manager perspective") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                hybridAiRouter.setCustomInstruction(customInstructionInput)
+                customInstructionSaved = "Custom instruction saved!"
+            }) { Text("Save Rule") }
+
+            OutlinedButton(onClick = {
+                customInstructionInput = ""
+                hybridAiRouter.setCustomInstruction("")
+                customInstructionSaved = "Cleared."
+            }) { Text("Clear") }
+        }
+        if (customInstructionSaved.isNotEmpty()) {
+            Text(customInstructionSaved, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

@@ -38,7 +38,12 @@ data class AgentProposal(
     val isAttentionCheck: Boolean = false,
     val confidence: String = "NORMAL",
     val pacingWarning: String = "",
-    val sessionApprovedCount: Int = 0
+    val sessionApprovedCount: Int = 0,
+    val questionType: String = "OPEN_ENDED",
+    val dailyApprovedCount: Int = 0,
+    val dailyGoal: Int = 20,
+    val qualityNote: String = "",
+    val breakReminder: String = ""
 )
 
 @Singleton
@@ -53,7 +58,10 @@ class SurveyAgentOrchestrator @Inject constructor(
     private val answerCache: SurveyAnswerCache,
     private val quickReplyRuleEngine: QuickReplyRuleEngine,
     private val attentionCheckDetector: AttentionCheckDetector,
-    private val pacingGuardrail: SurveyPacingGuardrail
+    private val pacingGuardrail: SurveyPacingGuardrail,
+    private val questionTypeClassifier: QuestionTypeClassifier,
+    private val dailyGoalTracker: DailyGoalTracker,
+    private val breakReminder: SurveyBreakReminder
 ) {
     private val logScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -72,8 +80,11 @@ class SurveyAgentOrchestrator @Inject constructor(
         }
 
         pacingGuardrail.recordQuestionShown()
-        val isTrap = attentionCheckDetector.isAttentionCheck(detected.questionText)
+        val qType = questionTypeClassifier.classify(detected.questionText)
+        val isTrap = (qType == QuestionType.ATTENTION_CHECK)
         val count = pacingGuardrail.getSessionApprovedCount()
+        val todayCount = dailyGoalTracker.getTodayCount()
+        val goal = dailyGoalTracker.getDailyGoal()
 
         if (!isTrap) {
             val cached = answerCache.getCachedAnswer(detected.questionText)
@@ -85,7 +96,11 @@ class SurveyAgentOrchestrator @Inject constructor(
                     status = ProposalStatus.WAITING_APPROVAL,
                     isAttentionCheck = false,
                     confidence = attentionCheckDetector.confidenceFor("CACHE_HIT", false),
-                    sessionApprovedCount = count
+                    sessionApprovedCount = count,
+                    questionType = qType.name,
+                    dailyApprovedCount = todayCount,
+                    dailyGoal = goal,
+                    qualityNote = AnswerSanitizer.evaluateQualityNote(cached, qType)
                 )
                 return
             }
@@ -99,36 +114,78 @@ class SurveyAgentOrchestrator @Inject constructor(
                     status = ProposalStatus.WAITING_APPROVAL,
                     isAttentionCheck = false,
                     confidence = attentionCheckDetector.confidenceFor("QUICK_RULE", false),
-                    sessionApprovedCount = count
+                    sessionApprovedCount = count,
+                    questionType = qType.name,
+                    dailyApprovedCount = todayCount,
+                    dailyGoal = goal,
+                    qualityNote = AnswerSanitizer.evaluateQualityNote(ruleAnswer, qType)
                 )
                 return
             }
         }
 
         val profile = profileRepository.observeProfile().firstOrNull()
-        val result = hybridAiRouter.answerQuestion(detected.questionText, profile)
+        val result = hybridAiRouter.answerQuestion(detected.questionText, profile, qType)
+        val cleanAnswer = AnswerSanitizer.sanitize(result.answer)
 
         _proposal.value = AgentProposal(
             question = detected.questionText,
-            proposedAnswer = result.answer,
+            proposedAnswer = cleanAnswer,
             source = result.source,
             status = ProposalStatus.WAITING_APPROVAL,
             isAttentionCheck = isTrap,
             confidence = attentionCheckDetector.confidenceFor(result.source, isTrap),
-            sessionApprovedCount = count
+            sessionApprovedCount = count,
+            questionType = qType.name,
+            dailyApprovedCount = todayCount,
+            dailyGoal = goal,
+            qualityNote = AnswerSanitizer.evaluateQualityNote(cleanAnswer, qType)
         )
     }
 
     fun updateProposedAnswer(editedAnswer: String) {
-        _proposal.value = _proposal.value.copy(
+        val current = _proposal.value
+        val qType = runCatching { QuestionType.valueOf(current.questionType) }.getOrDefault(QuestionType.OPEN_ENDED)
+        _proposal.value = current.copy(
             proposedAnswer = editedAnswer,
-            status = ProposalStatus.WAITING_APPROVAL
+            status = ProposalStatus.WAITING_APPROVAL,
+            qualityNote = AnswerSanitizer.evaluateQualityNote(editedAnswer, qType)
+        )
+    }
+
+    suspend fun regenerateCurrentProposal() {
+        val current = _proposal.value
+        if (current.status == ProposalStatus.IDLE || current.question.isBlank()) return
+        val qType = questionTypeClassifier.classify(current.question)
+        val isTrap = (qType == QuestionType.ATTENTION_CHECK)
+        val profile = profileRepository.observeProfile().firstOrNull()
+        val result = hybridAiRouter.answerQuestion(current.question, profile, qType)
+        val cleanAnswer = AnswerSanitizer.sanitize(result.answer)
+
+        _proposal.value = current.copy(
+            proposedAnswer = cleanAnswer,
+            source = result.source,
+            status = ProposalStatus.WAITING_APPROVAL,
+            isAttentionCheck = isTrap,
+            confidence = attentionCheckDetector.confidenceFor(result.source, isTrap),
+            questionType = qType.name,
+            qualityNote = AnswerSanitizer.evaluateQualityNote(cleanAnswer, qType)
+        )
+    }
+
+    fun resetSession() {
+        pacingGuardrail.resetSession()
+        breakReminder.reset()
+        _proposal.value = AgentProposal(
+            dailyApprovedCount = dailyGoalTracker.getTodayCount(),
+            dailyGoal = dailyGoalTracker.getDailyGoal()
         )
     }
 
     fun applyOverlayAction(action: OverlayAction) {
         val current = _proposal.value
         var warning = ""
+        var reminderMsg = ""
         var approvedCount = current.sessionApprovedCount
 
         val newStatus = when (action) {
@@ -142,6 +199,8 @@ class SurveyAgentOrchestrator @Inject constructor(
                 }
                 autoFillCommandBus.dispatch(current.proposedAnswer)
                 approvedCount = pacingGuardrail.recordApproved()
+                dailyGoalTracker.recordApproval()
+                reminderMsg = breakReminder.recordApprovalAndCheck()
                 ProposalStatus.APPROVED
             }
             OverlayAction.REJECTED -> ProposalStatus.REJECTED
@@ -152,7 +211,10 @@ class SurveyAgentOrchestrator @Inject constructor(
         _proposal.value = current.copy(
             status = newStatus,
             pacingWarning = warning,
-            sessionApprovedCount = approvedCount
+            sessionApprovedCount = approvedCount,
+            dailyApprovedCount = dailyGoalTracker.getTodayCount(),
+            dailyGoal = dailyGoalTracker.getDailyGoal(),
+            breakReminder = reminderMsg
         )
 
         if (action in listOf(

@@ -45,4 +45,9 @@ class SurveyPacingGuardrail @Inject constructor(
     }
 
     fun getSessionApprovedCount(): Int = sessionApprovedCount
+
+    fun resetSession() {
+        sessionApprovedCount = 0
+        lastQuestionShownAtMillis = 0L
+    }
 }
