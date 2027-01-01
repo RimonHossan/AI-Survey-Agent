@@ -17,6 +17,8 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
 
+    private const val DB_NAME = "ai_survey_agent_encrypted.db"
+
     @Provides
     @Singleton
     fun provideAppDatabase(
@@ -24,14 +26,20 @@ object DatabaseModule {
         passphraseProvider: DbPassphraseProvider
     ): AppDatabase {
         System.loadLibrary("sqlcipher")
-        val factory = SupportOpenHelperFactory(passphraseProvider.getPassphraseBytes())
+        val dbFile = context.getDatabasePath(DB_NAME)
+        val factory = SupportOpenHelperFactory(
+            passphraseProvider.getPassphraseBytes(databaseExists = dbFile.exists())
+        )
         return Room.databaseBuilder(
             context,
             AppDatabase::class.java,
-            "ai_survey_agent_encrypted.db"
+            DB_NAME
         )
             .openHelperFactory(factory)
-            .fallbackToDestructiveMigration()
+            .addMigrations(
+                DatabaseMigrations.MIGRATION_1_2,
+                DatabaseMigrations.MIGRATION_2_3
+            )
             .build()
     }
 

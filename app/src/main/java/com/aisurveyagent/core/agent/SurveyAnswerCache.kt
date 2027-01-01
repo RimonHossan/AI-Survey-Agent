@@ -19,7 +19,6 @@ class SurveyAnswerCache {
         this.dao = dao
     }
 
-    // Unit test helper constructor (in-memory only)
     constructor() {
         this.dao = null
     }
@@ -39,8 +38,15 @@ class SurveyAnswerCache {
             .replace(Regex("\\s+"), " ")
     }
 
-    fun putApprovedAnswer(question: String, answer: String) {
-        val key = normalize(question)
+    fun buildScopedKey(question: String, profileId: String = "default"): String {
+        val normQ = normalize(question)
+        if (normQ.isBlank()) return ""
+        val safeProfile = profileId.trim().lowercase().ifBlank { "default" }
+        return "$safeProfile::$normQ"
+    }
+
+    fun putApprovedAnswer(question: String, answer: String, profileId: String = "default") {
+        val key = buildScopedKey(question, profileId)
         val cleanedAnswer = answer.trim()
         if (key.isNotBlank() && cleanedAnswer.isNotBlank()) {
             cache[key] = cleanedAnswer
@@ -52,8 +58,8 @@ class SurveyAnswerCache {
         }
     }
 
-    fun getCachedAnswer(question: String): String? {
-        val key = normalize(question)
+    fun getCachedAnswer(question: String, profileId: String = "default"): String? {
+        val key = buildScopedKey(question, profileId)
         return if (key.isBlank()) null else cache[key]
     }
 
