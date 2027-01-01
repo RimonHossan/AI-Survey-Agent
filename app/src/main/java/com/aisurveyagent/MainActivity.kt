@@ -26,8 +26,8 @@ import com.aisurveyagent.core.accessibility.ScreenSnapshot
 import com.aisurveyagent.core.accessibility.SurveyAppAllowlist
 import com.aisurveyagent.core.agent.AuditLogExporter
 import com.aisurveyagent.core.agent.AuditStatsCalculator
-import com.aisurveyagent.core.agent.SurveyAgentOrchestrator
 import com.aisurveyagent.core.agent.QuickReplyRuleEngine
+import com.aisurveyagent.core.agent.SurveyAgentOrchestrator
 import com.aisurveyagent.core.agent.SurveyAnswerCache
 import com.aisurveyagent.core.agent.SurveyPacingGuardrail
 import com.aisurveyagent.core.ai.BudgetGuardrail
@@ -77,7 +77,7 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    MainV13Dashboard(
+                    MainV19Dashboard(
                         agentStateManager = agentStateManager,
                         profileRepository = profileRepository,
                         auditLogRepository = auditLogRepository,
@@ -100,7 +100,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun MainV13Dashboard(
+fun MainV19Dashboard(
     agentStateManager: AgentStateManager,
     profileRepository: UserProfileRepository,
     auditLogRepository: AuditLogRepository,
@@ -120,7 +120,9 @@ fun MainV13Dashboard(
     var selectedTab by remember { mutableIntStateOf(0) }
     val screenSnapshot by screenContextHolder.snapshot.collectAsState()
 
-    LaunchedEffect(Unit) { answerCache.warmUp() }
+    LaunchedEffect(Unit) {
+        answerCache.warmUp()
+    }
 
     LaunchedEffect(screenSnapshot) {
         orchestrator.processScreen(screenSnapshot)
@@ -198,7 +200,10 @@ private fun AgentTab(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("State: $agentState | Session Approved: ${proposal.sessionApprovedCount} | Action: $lastOverlayAction", style = MaterialTheme.typography.bodySmall)
+        Text(
+            text = "State: $agentState | Approved: ${proposal.sessionApprovedCount} | Action: $lastOverlayAction",
+            style = MaterialTheme.typography.bodySmall
+        )
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
@@ -230,9 +235,16 @@ private fun AgentTab(
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
-                Text("Status: ${proposal.status} • ${proposal.confidence} (${proposal.source.ifBlank { "-" }})", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    text = "Status: ${proposal.status} • ${proposal.confidence} (${proposal.source.ifBlank { "-" }})",
+                    style = MaterialTheme.typography.labelLarge
+                )
                 if (proposal.pacingWarning.isNotEmpty()) {
-                    Text(proposal.pacingWarning, color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        text = proposal.pacingWarning,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
                 Text("Q: ${proposal.question}", style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(
@@ -409,6 +421,12 @@ private fun SettingsTab(
 
     var newPackageInput by remember { mutableStateOf("") }
     var customList by remember { mutableStateOf(appAllowlist.getCustomPackages().toList()) }
+    var cacheCount by remember { mutableIntStateOf(answerCache.size()) }
+    var selectedTone by remember { mutableStateOf(hybridAiRouter.getAnswerTone()) }
+    var ruleKeyword by remember { mutableStateOf("") }
+    var ruleAnswer by remember { mutableStateOf("") }
+    var rulesMap by remember { mutableStateOf(quickReplyRuleEngine.getRules()) }
+    var pacingSecInput by remember { mutableStateOf(pacingGuardrail.getMinSecondsPerQuestion().toString()) }
 
     Column(
         modifier = Modifier
@@ -475,55 +493,6 @@ private fun SettingsTab(
 
         HorizontalDivider()
 
-        Text("Custom Survey App Allowlist", style = MaterialTheme.typography.titleMedium)
-        OutlinedTextField(
-            value = newPackageInput,
-            onValueChange = { newPackageInput = it },
-            label = { Text("Package Name (e.g. com.attapoll.app)") },
-            modifier = Modifier.fillMaxWidth()
-        )
-        Button(onClick = {
-            if (newPackageInput.isNotBlank()) {
-                appAllowlist.addAllowedPackage(newPackageInput)
-                secureStorage.putString("custom_allowlist_csv", appAllowlist.exportCustomPackagesCsv())
-                customList = appAllowlist.getCustomPackages().toList()
-                newPackageInput = ""
-            }
-        }) { Text("Add to Allowlist") }
-
-        customList.forEach { pkg ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(pkg, style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = {
-                    appAllowlist.removeCustomPackage(pkg)
-                    secureStorage.putString("custom_allowlist_csv", appAllowlist.exportCustomPackagesCsv())
-                    customList = appAllowlist.getCustomPackages().toList()
-                }) { Text("Remove") }
-            }
-        }
-
-        HorizontalDivider()
-
-        var cacheCount by remember { mutableIntStateOf(answerCache.size()) }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Encrypted Answer Cache: $cacheCount", style = MaterialTheme.typography.titleMedium)
-            OutlinedButton(onClick = {
-                answerCache.clear()
-                cacheCount = 0
-            }) { Text("Clear Cache") }
-        }
-
-        HorizontalDivider()
-
-        var selectedTone by remember { mutableStateOf(hybridAiRouter.getAnswerTone()) }
         Text("AI Answer Tone: $selectedTone", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(
@@ -544,9 +513,34 @@ private fun SettingsTab(
 
         HorizontalDivider()
 
-        var ruleKeyword by remember { mutableStateOf("") }
-        var ruleAnswer by remember { mutableStateOf("") }
-        var rulesMap by remember { mutableStateOf(quickReplyRuleEngine.getRules()) }
+        Text("Speed-Trap Guard (Min Seconds / Question)", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = pacingSecInput,
+                onValueChange = { pacingSecInput = it },
+                label = { Text("Seconds (0-60)") },
+                modifier = Modifier.weight(1f)
+            )
+            Button(onClick = {
+                pacingSecInput.toIntOrNull()?.let { pacingGuardrail.setMinSecondsPerQuestion(it) }
+            }) { Text("Save") }
+        }
+
+        HorizontalDivider()
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Encrypted Answer Cache: $cacheCount", style = MaterialTheme.typography.titleMedium)
+            OutlinedButton(onClick = {
+                answerCache.clear()
+                cacheCount = 0
+            }) { Text("Clear Cache") }
+        }
+
+        HorizontalDivider()
 
         Text("Local Quick-Reply Rules (${rulesMap.size})", style = MaterialTheme.typography.titleMedium)
         OutlinedTextField(
@@ -576,7 +570,7 @@ private fun SettingsTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(""$k" -> $v", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                Text("\"$k\" -> $v", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 TextButton(onClick = {
                     quickReplyRuleEngine.removeRule(k)
                     rulesMap = quickReplyRuleEngine.getRules()
@@ -586,18 +580,35 @@ private fun SettingsTab(
 
         HorizontalDivider()
 
-        var pacingSecInput by remember { mutableStateOf(pacingGuardrail.getMinSecondsPerQuestion().toString()) }
-        Text("Speed-Trap Guard (Min Seconds / Question)", style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = pacingSecInput,
-                onValueChange = { pacingSecInput = it },
-                label = { Text("Seconds (0-60)") },
-                modifier = Modifier.weight(1f)
-            )
-            Button(onClick = {
-                pacingSecInput.toIntOrNull()?.let { pacingGuardrail.setMinSecondsPerQuestion(it) }
-            }) { Text("Save") }
+        Text("Custom Survey App Allowlist", style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(
+            value = newPackageInput,
+            onValueChange = { newPackageInput = it },
+            label = { Text("Package Name (e.g. com.attapoll.app)") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Button(onClick = {
+            if (newPackageInput.isNotBlank()) {
+                appAllowlist.addAllowedPackage(newPackageInput)
+                secureStorage.putString("custom_allowlist_csv", appAllowlist.exportCustomPackagesCsv())
+                customList = appAllowlist.getCustomPackages().toList()
+                newPackageInput = ""
+            }
+        }) { Text("Add to Allowlist") }
+
+        customList.forEach { pkg ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(pkg, style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = {
+                    appAllowlist.removeCustomPackage(pkg)
+                    secureStorage.putString("custom_allowlist_csv", appAllowlist.exportCustomPackagesCsv())
+                    customList = appAllowlist.getCustomPackages().toList()
+                }) { Text("Remove") }
+            }
         }
     }
 }
