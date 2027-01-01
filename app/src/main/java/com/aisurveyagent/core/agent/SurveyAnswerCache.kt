@@ -28,7 +28,14 @@ class SurveyAnswerCache {
 
     suspend fun warmUp() {
         val entries = dao?.getAll() ?: return
-        entries.forEach { cache[it.normalizedQuestion] = it.answer }
+        entries.forEach { entry ->
+            val key = if (entry.normalizedQuestion.contains("::")) {
+                entry.normalizedQuestion
+            } else {
+                "default::${entry.normalizedQuestion}"
+            }
+            cache[key] = entry.answer
+        }
     }
 
     fun normalize(question: String): String {
