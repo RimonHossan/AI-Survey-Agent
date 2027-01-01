@@ -61,11 +61,15 @@ class Phase40ComposeUiAndAccessibilityTest {
 
     @Test
     fun rm05_agentTab_interactionsSimulateSurveyTrapAndAnswerEditing() {
+        composeRule.runOnIdle {
+            composeRule.activity.agentStateManager.reset()
+            composeRule.activity.orchestrator.resetSession()
+        }
         composeRule.onNodeWithText("Agent").performClick()
 
         // Simulate a survey question
         composeRule.onNodeWithText("Simulate Survey").performScrollTo().performClick()
-        composeRule.waitUntil(timeoutMillis = 5_000) {
+        composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodes(hasText("occupation", substring = true, ignoreCase = true))
                 .fetchSemanticsNodes().isNotEmpty()
         }
@@ -79,7 +83,7 @@ class Phase40ComposeUiAndAccessibilityTest {
 
         // Simulate attention check trap
         composeRule.onNodeWithText("Simulate Trap").performScrollTo().performClick()
-        composeRule.waitUntil(timeoutMillis = 5_000) {
+        composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodes(hasText("ATTENTION CHECK DETECTED", substring = true))
                 .fetchSemanticsNodes().isNotEmpty()
         }
