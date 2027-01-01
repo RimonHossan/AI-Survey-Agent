@@ -152,12 +152,16 @@ open class HybridAiRouter @Inject constructor(
         return "$profileContext $langInstruction$customPart $typeInstruction: $safeQuestion"
     }
 
-    fun buildEndpointUrl(model: String): String {
+    protected open val connectTimeoutMs: Int = 10000
+    protected open val readTimeoutMs: Int = 15000
+
+    open fun buildEndpointUrl(model: String): String {
         return "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
     }
 
     fun classifyHttpError(statusCode: Int): AiErrorCategory {
         return when (statusCode) {
+            in Int.MIN_VALUE..0 -> AiErrorCategory.NETWORK_ERROR
             401, 403 -> AiErrorCategory.AUTH_ERROR
             429 -> AiErrorCategory.RATE_LIMIT
             in 500..599 -> AiErrorCategory.SERVER_ERROR
@@ -244,8 +248,8 @@ open class HybridAiRouter @Inject constructor(
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("x-goog-api-key", apiKey)
-                connectTimeout = 10000
-                readTimeout = 15000
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
                 doOutput = true
             }
 
@@ -264,17 +268,15 @@ open class HybridAiRouter @Inject constructor(
                 customInstruction = getCustomInstruction(),
                 safeQuestion = safeQuestion
             )
-            val body = JSONObject().put(
-                "contents",
-                JSONArray().put(
-                    JSONObject().put(
-                        "parts",
-                        JSONArray().put(JSONObject().put("text", promptText))
-                    )
-                )
-            )
+            val escapedPrompt = promptText
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t")
+            val bodyJson = """{"contents":[{"parts":[{"text":"$escapedPrompt"}]}]}"""
 
-            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            conn.outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) }
 
             val status = conn.responseCode
             if (status in 200..299) {
