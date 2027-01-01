@@ -81,12 +81,17 @@ class Phase40ComposeUiAndAccessibilityTest {
         answerField.performTextInput("Software Manager")
         composeRule.onNodeWithText("Update").performScrollTo().performClick()
 
-        // Verify Simulate Trap control is accessible and interactive
+        // Simulate attention check trap and verify end-to-end ATTENTION CHECK DETECTED banner
         composeRule.onNodeWithText("Simulate Trap")
             .performScrollTo()
             .assertIsDisplayed()
             .assert(hasClickAction())
             .performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodes(hasText("ATTENTION CHECK DETECTED", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNode(hasText("ATTENTION CHECK DETECTED", substring = true)).assertIsDisplayed()
 
         // Reset session
         composeRule.onNodeWithText("Reset").performScrollTo().performClick()

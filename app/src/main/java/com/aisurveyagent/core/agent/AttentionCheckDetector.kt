@@ -17,12 +17,31 @@ class AttentionCheckDetector @Inject constructor() {
         "to verify you are human",
         "prove you are not a bot",
         "leave this blank",
-        "do not answer"
+        "do not answer",
+        "for quality control",
+        "quality check",
+        "option indicated in this instruction"
     )
 
+    private val explicitSelectionTrapRegex = Regex(
+        """\b(?:please\s+)?(?:select|choose|pick)\s+(?:option\s+\d+|strongly\s+agree|strongly\s+disagree|neither\s+agree\s+nor\s+disagree)\b"""
+    )
+
+    fun normalize(text: String): String {
+        return text
+            .replace('\u2019', '\'')
+            .replace('\u2018', '\'')
+            .replace('\u201C', '"')
+            .replace('\u201D', '"')
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
     fun isAttentionCheck(question: String): Boolean {
-        val lower = question.lowercase()
-        return trapPhrases.any { lower.contains(it) }
+        val normalized = normalize(question).lowercase()
+        if (normalized.isEmpty()) return false
+        return trapPhrases.any { normalized.contains(it) } ||
+            explicitSelectionTrapRegex.containsMatchIn(normalized)
     }
 
     fun confidenceFor(source: String, isTrap: Boolean): String {
