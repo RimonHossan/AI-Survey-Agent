@@ -45,7 +45,7 @@ data class CloudCallOutcome(
 )
 
 @Singleton
-class HybridAiRouter @Inject constructor(
+open class HybridAiRouter @Inject constructor(
     private val piiRedactor: PiiRedactor,
     private val budgetGuardrail: BudgetGuardrail,
     private val secureStorage: SecureStorage
@@ -179,7 +179,7 @@ class HybridAiRouter @Inject constructor(
         return if (modelName == MODEL_PRO) 0.0025 else 0.0005
     }
 
-    suspend fun answerQuestion(
+    open suspend fun answerQuestion(
         question: String,
         profile: UserProfile?,
         questionType: QuestionType = QuestionType.OPEN_ENDED

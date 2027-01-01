@@ -1,0 +1,29 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "v1_verified_b5dee5f8",
+    "entities": [
+      {
+        "tableName": "user_profile",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `fullName` TEXT NOT NULL, `age` TEXT NOT NULL, `occupation` TEXT NOT NULL, `interests` TEXT NOT NULL, `country` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {"fieldPath": "id", "columnName": "id", "affinity": "INTEGER", "notNull": true},
+          {"fieldPath": "fullName", "columnName": "fullName", "affinity": "TEXT", "notNull": true},
+          {"fieldPath": "age", "columnName": "age", "affinity": "TEXT", "notNull": true},
+          {"fieldPath": "occupation", "columnName": "occupation", "affinity": "TEXT", "notNull": true},
+          {"fieldPath": "interests", "columnName": "interests", "affinity": "TEXT", "notNull": true},
+          {"fieldPath": "country", "columnName": "country", "affinity": "TEXT", "notNull": true}
+        ],
+        "primaryKey": {"autoGenerate": false, "columnNames": ["id"]},
+        "indices": [],
+        "foreignKeys": []
+      }
+    ],
+    "views": [],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'v1_verified_b5dee5f8')"
+    ]
+  }
+}
