@@ -25,7 +25,9 @@ class HybridAiRouter @Inject constructor(
 ) {
     companion object {
         const val API_KEY_PREF = "gemini_api_key"
-        private const val ESTIMATED_CALL_COST_USD = 0.0005
+        const val MODEL_PREF = "gemini_model_name"
+        const val MODEL_FLASH = "gemini-2.5-flash"
+        const val MODEL_PRO = "gemini-2.5-pro"
     }
 
     fun saveApiKey(apiKey: String) {
@@ -34,17 +36,33 @@ class HybridAiRouter @Inject constructor(
 
     fun hasApiKey(): Boolean = !secureStorage.getString(API_KEY_PREF).isNullOrBlank()
 
+    fun getSelectedModel(): String {
+        return secureStorage.getString(MODEL_PREF)?.takeIf { it.isNotBlank() } ?: MODEL_FLASH
+    }
+
+    fun setSelectedModel(modelName: String) {
+        if (modelName == MODEL_FLASH || modelName == MODEL_PRO) {
+            secureStorage.putString(MODEL_PREF, modelName)
+        }
+    }
+
+    private fun estimatedCallCost(modelName: String): Double {
+        return if (modelName == MODEL_PRO) 0.0025 else 0.0005
+    }
+
     suspend fun answerQuestion(question: String, profile: UserProfile?): AiRouteResult {
         val safeQuestion = piiRedactor.redact(question)
         val apiKey = secureStorage.getString(API_KEY_PREF)
+        val model = getSelectedModel()
+        val callCost = estimatedCallCost(model)
 
-        if (!apiKey.isNullOrBlank() && budgetGuardrail.canSpend(ESTIMATED_CALL_COST_USD)) {
-            val cloudAnswer = callGeminiCloud(apiKey, safeQuestion, profile)
+        if (!apiKey.isNullOrBlank() && budgetGuardrail.canSpend(callCost)) {
+            val cloudAnswer = callGeminiCloud(apiKey, model, safeQuestion, profile)
             if (cloudAnswer != null) {
-                budgetGuardrail.recordSpend(ESTIMATED_CALL_COST_USD)
+                budgetGuardrail.recordSpend(callCost)
                 return AiRouteResult(
                     answer = cloudAnswer,
-                    source = "CLOUD_GEMINI",
+                    source = "CLOUD_${model.uppercase()}",
                     redactedPrompt = safeQuestion
                 )
             }
@@ -60,11 +78,12 @@ class HybridAiRouter @Inject constructor(
 
     private suspend fun callGeminiCloud(
         apiKey: String,
+        model: String,
         safeQuestion: String,
         profile: UserProfile?
     ): String? = withContext(Dispatchers.IO) {
         try {
-            val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey"
+            val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")

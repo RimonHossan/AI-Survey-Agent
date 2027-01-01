@@ -118,7 +118,7 @@ fun MainV13Dashboard(
             .navigationBarsPadding()
     ) {
         Text(
-            text = "AI Survey Agent v1.3",
+            text = "AI Survey Agent v1.4",
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
         )
@@ -363,7 +363,9 @@ private fun SettingsTab(
 ) {
     var apiKeyInput by remember { mutableStateOf("") }
     var apiKeySaved by remember { mutableStateOf(hybridAiRouter.hasApiKey()) }
-    var spendText by remember { mutableStateOf("$${"%.4f".format(budgetGuardrail.getCurrentSpendUsd())} / $${"%.2f".format(budgetGuardrail.getDailyLimitUsd())}") }
+    var selectedModel by remember { mutableStateOf(hybridAiRouter.getSelectedModel()) }
+    var limitInput by remember { mutableStateOf("%.2f".format(Locale.US, budgetGuardrail.getDailyLimitUsd())) }
+    var spendText by remember { mutableStateOf("$${"%.4f".format(Locale.US, budgetGuardrail.getCurrentSpendUsd())} / $${"%.2f".format(Locale.US, budgetGuardrail.getDailyLimitUsd())}") }
 
     var newPackageInput by remember { mutableStateOf("") }
     var customList by remember { mutableStateOf(appAllowlist.getCustomPackages().toList()) }
@@ -376,26 +378,60 @@ private fun SettingsTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Hybrid AI & Budget: $spendText", style = MaterialTheme.typography.titleMedium)
+
+        Text("Active Model: $selectedModel", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = selectedModel == HybridAiRouter.MODEL_FLASH,
+                onClick = {
+                    hybridAiRouter.setSelectedModel(HybridAiRouter.MODEL_FLASH)
+                    selectedModel = HybridAiRouter.MODEL_FLASH
+                },
+                label = { Text("2.5 Flash (Fast)") }
+            )
+            FilterChip(
+                selected = selectedModel == HybridAiRouter.MODEL_PRO,
+                onClick = {
+                    hybridAiRouter.setSelectedModel(HybridAiRouter.MODEL_PRO)
+                    selectedModel = HybridAiRouter.MODEL_PRO
+                },
+                label = { Text("2.5 Pro (Smart)") }
+            )
+        }
+
+        OutlinedTextField(
+            value = limitInput,
+            onValueChange = { limitInput = it },
+            label = { Text("Daily Budget Limit (USD)") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                limitInput.toDoubleOrNull()?.let {
+                    budgetGuardrail.setDailyLimitUsd(it)
+                    spendText = "$${"%.4f".format(Locale.US, budgetGuardrail.getCurrentSpendUsd())} / $${"%.2f".format(Locale.US, budgetGuardrail.getDailyLimitUsd())}"
+                }
+            }) { Text("Save Limit") }
+
+            OutlinedButton(onClick = {
+                budgetGuardrail.resetDailySpend()
+                spendText = "$${"%.4f".format(Locale.US, budgetGuardrail.getCurrentSpendUsd())} / $${"%.2f".format(Locale.US, budgetGuardrail.getDailyLimitUsd())}"
+            }) { Text("Reset Spend") }
+        }
+
         OutlinedTextField(
             value = apiKeyInput,
             onValueChange = { apiKeyInput = it },
             label = { Text(if (apiKeySaved) "Gemini API Key (Saved)" else "Gemini API Key (Optional)") },
             modifier = Modifier.fillMaxWidth()
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
-                if (apiKeyInput.isNotBlank()) {
-                    hybridAiRouter.saveApiKey(apiKeyInput)
-                    apiKeySaved = true
-                    apiKeyInput = ""
-                }
-            }) { Text("Save API Key") }
-
-            OutlinedButton(onClick = {
-                budgetGuardrail.resetDailySpend()
-                spendText = "$${"%.4f".format(budgetGuardrail.getCurrentSpendUsd())} / $${"%.2f".format(budgetGuardrail.getDailyLimitUsd())}"
-            }) { Text("Reset Budget") }
-        }
+        Button(onClick = {
+            if (apiKeyInput.isNotBlank()) {
+                hybridAiRouter.saveApiKey(apiKeyInput)
+                apiKeySaved = true
+                apiKeyInput = ""
+            }
+        }) { Text("Save API Key") }
 
         HorizontalDivider()
 
