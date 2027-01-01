@@ -8,14 +8,40 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import javax.inject.Inject
 import javax.inject.Singleton
 
+enum class AiErrorCategory(val retryable: Boolean, val userMessage: String) {
+    NONE(false, ""),
+    AUTH_ERROR(false, "API authentication failed (check Gemini API key)."),
+    RATE_LIMIT(true, "API rate limit or quota exceeded. Please wait."),
+    SERVER_ERROR(true, "Gemini server temporarily unavailable."),
+    TIMEOUT(true, "Network request timed out."),
+    NETWORK_ERROR(true, "Network connection error."),
+    INVALID_RESPONSE(false, "Received invalid response from AI service."),
+    BUDGET_EXCEEDED(false, "Daily AI budget limit reached.")
+}
+
 data class AiRouteResult(
     val answer: String,
     val source: String,
-    val redactedPrompt: String
+    val redactedPrompt: String,
+    val errorCategory: AiErrorCategory = AiErrorCategory.NONE,
+    val costUsd: Double = 0.0,
+    val isEstimatedCost: Boolean = true,
+    val inputTokens: Int = 0,
+    val outputTokens: Int = 0
+)
+
+data class CloudCallOutcome(
+    val text: String? = null,
+    val errorCategory: AiErrorCategory = AiErrorCategory.NONE,
+    val httpStatus: Int = 0,
+    val inputTokens: Int = 0,
+    val outputTokens: Int = 0,
+    val hasActualUsage: Boolean = false
 )
 
 @Singleton
@@ -38,6 +64,11 @@ class HybridAiRouter @Inject constructor(
         const val LANG_ENGLISH = "ENGLISH"
         const val LANG_BENGALI = "BENGALI"
         const val CUSTOM_INSTRUCTION_PREF = "gemini_custom_instruction"
+
+        private const val FLASH_INPUT_PER_M = 0.15
+        private const val FLASH_OUTPUT_PER_M = 0.60
+        private const val PRO_INPUT_PER_M = 1.25
+        private const val PRO_OUTPUT_PER_M = 5.00
     }
 
     fun saveApiKey(apiKey: String) {
@@ -84,6 +115,32 @@ class HybridAiRouter @Inject constructor(
         secureStorage.putString(CUSTOM_INSTRUCTION_PREF, instruction.trim().take(200))
     }
 
+    fun buildToneInstruction(tone: String): String {
+        return when (tone) {
+            TONE_DETAILED -> "Answer this survey question clearly in 2-3 helpful sentences"
+            TONE_PROFESSIONAL -> "Answer this survey question in a formal, professional tone in 1-2 sentences"
+            else -> "Answer this survey question concisely in 1 sentence"
+        }
+    }
+
+    fun buildLanguageInstruction(lang: String): String {
+        return when (lang) {
+            LANG_BENGALI -> "Write the answer in Bengali."
+            LANG_ENGLISH -> "Write the answer in English."
+            else -> "Match the language of the survey question."
+        }
+    }
+
+    fun buildTypeInstruction(type: QuestionType, tone: String): String {
+        return when (type) {
+            QuestionType.YES_NO -> "Reply strictly with 'Yes' or 'No'"
+            QuestionType.RATING_SCALE -> "Reply with a single concise rating label (e.g. Satisfied, Agree, or 4/5)"
+            QuestionType.DEMOGRAPHIC -> "Reply with only the short factual demographic value"
+            QuestionType.ATTENTION_CHECK -> "Follow the exact instruction in this attention check question"
+            QuestionType.OPEN_ENDED -> buildToneInstruction(tone)
+        }
+    }
+
     fun buildFinalPrompt(
         profileContext: String,
         langInstruction: String,
@@ -95,29 +152,26 @@ class HybridAiRouter @Inject constructor(
         return "$profileContext $langInstruction$customPart $typeInstruction: $safeQuestion"
     }
 
-    fun buildLanguageInstruction(lang: String): String {
-        return when (lang) {
-            LANG_BENGALI -> "Write the answer in Bengali."
-            LANG_ENGLISH -> "Write the answer in English."
-            else -> "Match the language of the survey question."
+    fun buildEndpointUrl(model: String): String {
+        return "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
+    }
+
+    fun classifyHttpError(statusCode: Int): AiErrorCategory {
+        return when (statusCode) {
+            401, 403 -> AiErrorCategory.AUTH_ERROR
+            429 -> AiErrorCategory.RATE_LIMIT
+            in 500..599 -> AiErrorCategory.SERVER_ERROR
+            else -> AiErrorCategory.INVALID_RESPONSE
         }
     }
 
-    fun buildToneInstruction(tone: String): String {
-        return when (tone) {
-            TONE_DETAILED -> "Answer this survey question clearly in 2-3 helpful sentences"
-            TONE_PROFESSIONAL -> "Answer this survey question in a formal, professional tone in 1-2 sentences"
-            else -> "Answer this survey question concisely in 1 sentence"
-        }
-    }
-
-    fun buildTypeInstruction(type: QuestionType, tone: String): String {
-        return when (type) {
-            QuestionType.YES_NO -> "Reply strictly with 'Yes' or 'No'"
-            QuestionType.RATING_SCALE -> "Reply with a single concise rating label (e.g. Satisfied, Agree, or 4/5)"
-            QuestionType.DEMOGRAPHIC -> "Reply with only the short factual demographic value"
-            QuestionType.ATTENTION_CHECK -> "Follow the exact instruction in this attention check question"
-            QuestionType.OPEN_ENDED -> buildToneInstruction(tone)
+    fun calculateTokenCostUsd(modelName: String, inputTokens: Int, outputTokens: Int): Double {
+        val safeIn = inputTokens.coerceAtLeast(0)
+        val safeOut = outputTokens.coerceAtLeast(0)
+        return if (modelName == MODEL_PRO) {
+            (safeIn * PRO_INPUT_PER_M + safeOut * PRO_OUTPUT_PER_M) / 1_000_000.0
+        } else {
+            (safeIn * FLASH_INPUT_PER_M + safeOut * FLASH_OUTPUT_PER_M) / 1_000_000.0
         }
     }
 
@@ -133,17 +187,35 @@ class HybridAiRouter @Inject constructor(
         val safeQuestion = piiRedactor.redact(question)
         val apiKey = secureStorage.getString(API_KEY_PREF)
         val model = getSelectedModel()
-        val callCost = estimatedCallCost(model)
+        val estCost = estimatedCallCost(model)
 
-        if (!apiKey.isNullOrBlank() && budgetGuardrail.canSpend(callCost)) {
-            val cloudAnswer = callGeminiCloud(apiKey, model, safeQuestion, profile, questionType)
-            if (cloudAnswer != null) {
-                budgetGuardrail.recordSpend(callCost)
-                return AiRouteResult(
-                    answer = cloudAnswer,
-                    source = "CLOUD_${model.uppercase()}",
-                    redactedPrompt = safeQuestion
-                )
+        var fallbackError = AiErrorCategory.NONE
+
+        if (!apiKey.isNullOrBlank()) {
+            if (!budgetGuardrail.canSpend(estCost)) {
+                fallbackError = AiErrorCategory.BUDGET_EXCEEDED
+            } else {
+                val outcome = callGeminiCloud(apiKey, model, safeQuestion, profile, questionType)
+                if (outcome.text != null) {
+                    val actualCost = if (outcome.hasActualUsage) {
+                        calculateTokenCostUsd(model, outcome.inputTokens, outcome.outputTokens)
+                    } else {
+                        estCost
+                    }
+                    budgetGuardrail.recordSpend(actualCost)
+                    return AiRouteResult(
+                        answer = outcome.text,
+                        source = "CLOUD_${model.uppercase()}",
+                        redactedPrompt = safeQuestion,
+                        errorCategory = AiErrorCategory.NONE,
+                        costUsd = actualCost,
+                        isEstimatedCost = !outcome.hasActualUsage,
+                        inputTokens = outcome.inputTokens,
+                        outputTokens = outcome.outputTokens
+                    )
+                } else {
+                    fallbackError = outcome.errorCategory
+                }
             }
         }
 
@@ -151,7 +223,10 @@ class HybridAiRouter @Inject constructor(
         return AiRouteResult(
             answer = localAnswer,
             source = "LOCAL_FALLBACK",
-            redactedPrompt = safeQuestion
+            redactedPrompt = safeQuestion,
+            errorCategory = fallbackError,
+            costUsd = 0.0,
+            isEstimatedCost = false
         )
     }
 
@@ -161,12 +236,14 @@ class HybridAiRouter @Inject constructor(
         safeQuestion: String,
         profile: UserProfile?,
         questionType: QuestionType
-    ): String? = withContext(Dispatchers.IO) {
+    ): CloudCallOutcome = withContext(Dispatchers.IO) {
+        var conn: HttpURLConnection? = null
         try {
-            val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
-            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            val endpoint = buildEndpointUrl(model)
+            conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("x-goog-api-key", apiKey)
                 connectTimeout = 10000
                 readTimeout = 15000
                 doOutput = true
@@ -199,21 +276,52 @@ class HybridAiRouter @Inject constructor(
 
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
 
-            if (conn.responseCode in 200..299) {
+            val status = conn.responseCode
+            if (status in 200..299) {
                 val responseText = conn.inputStream.bufferedReader().use { it.readText() }
-                val json = JSONObject(responseText)
-                json.getJSONArray("candidates")
-                    .getJSONObject(0)
-                    .getJSONObject("content")
-                    .getJSONArray("parts")
-                    .getJSONObject(0)
-                    .getString("text")
-                    .trim()
+                parseGeminiResponse(responseText)
             } else {
-                null
+                CloudCallOutcome(
+                    text = null,
+                    errorCategory = classifyHttpError(status),
+                    httpStatus = status
+                )
             }
+        } catch (e: SocketTimeoutException) {
+            CloudCallOutcome(errorCategory = AiErrorCategory.TIMEOUT)
         } catch (e: Exception) {
-            null
+            CloudCallOutcome(errorCategory = AiErrorCategory.NETWORK_ERROR)
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    fun parseGeminiResponse(responseText: String): CloudCallOutcome {
+        return try {
+            val json = JSONObject(responseText)
+            val text = json.getJSONArray("candidates")
+                .getJSONObject(0)
+                .getJSONObject("content")
+                .getJSONArray("parts")
+                .getJSONObject(0)
+                .getString("text")
+                .trim()
+
+            val usage = json.optJSONObject("usageMetadata")
+            val hasUsage = usage != null && (usage.has("promptTokenCount") || usage.has("candidatesTokenCount"))
+            val inTokens = usage?.optInt("promptTokenCount", 0) ?: 0
+            val outTokens = usage?.optInt("candidatesTokenCount", 0) ?: 0
+
+            CloudCallOutcome(
+                text = text,
+                errorCategory = AiErrorCategory.NONE,
+                httpStatus = 200,
+                inputTokens = inTokens,
+                outputTokens = outTokens,
+                hasActualUsage = hasUsage
+            )
+        } catch (e: Exception) {
+            CloudCallOutcome(errorCategory = AiErrorCategory.INVALID_RESPONSE)
         }
     }
 

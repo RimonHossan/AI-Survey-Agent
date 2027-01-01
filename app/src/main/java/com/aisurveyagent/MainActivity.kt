@@ -304,6 +304,20 @@ private fun AgentTab(
                         style = MaterialTheme.typography.labelMedium
                     )
                 }
+                if (proposal.privacyBadge.isNotEmpty()) {
+                    Text(
+                        text = proposal.privacyBadge,
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                if (proposal.errorNote.isNotEmpty()) {
+                    Text(
+                        text = "⚠️ ${proposal.errorNote}",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
                 Text("Q: ${proposal.question}", style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(
                     value = editableAnswer,

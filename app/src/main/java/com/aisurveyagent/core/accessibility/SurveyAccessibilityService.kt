@@ -97,7 +97,7 @@ class SurveyAccessibilityService : AccessibilityService() {
     private fun findMatchingClickableNode(node: AccessibilityNodeInfo?, targetLower: String): AccessibilityNodeInfo? {
         if (node == null) return null
         val text = node.text?.toString()?.lowercase() ?: ""
-        if (text.isNotBlank() && (text == targetLower || text.contains(targetLower) || targetLower.contains(text))) {
+        if (text.isNotBlank() && OptionMatcher.isSafeMatch(text, targetLower)) {
             var clickable: AccessibilityNodeInfo? = node
             while (clickable != null && !clickable.isClickable) {
                 clickable = clickable.parent
