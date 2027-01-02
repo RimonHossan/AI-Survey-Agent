@@ -3,6 +3,7 @@ package com.aisurveyagent.core.ai
 import com.aisurveyagent.core.agent.QuestionType
 import com.aisurveyagent.core.security.SecureStorage
 import com.aisurveyagent.domain.model.UserProfile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -268,13 +269,7 @@ open class HybridAiRouter @Inject constructor(
                 customInstruction = getCustomInstruction(),
                 safeQuestion = safeQuestion
             )
-            val escapedPrompt = promptText
-                .replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "\\r")
-                .replace("\t", "\\t")
-            val bodyJson = """{"contents":[{"parts":[{"text":"$escapedPrompt"}]}]}"""
+            val bodyJson = buildRequestBodyJson(promptText)
 
             conn.outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) }
 
@@ -289,6 +284,8 @@ open class HybridAiRouter @Inject constructor(
                     httpStatus = status
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: SocketTimeoutException) {
             CloudCallOutcome(errorCategory = AiErrorCategory.TIMEOUT)
         } catch (e: Exception) {
@@ -296,6 +293,12 @@ open class HybridAiRouter @Inject constructor(
         } finally {
             conn?.disconnect()
         }
+    }
+
+    fun buildRequestBodyJson(promptText: String): String {
+        val part = JSONObject().put("text", promptText)
+        val contentObj = JSONObject().put("parts", JSONArray().put(part))
+        return JSONObject().put("contents", JSONArray().put(contentObj)).toString()
     }
 
     fun parseGeminiResponse(responseText: String): CloudCallOutcome {
