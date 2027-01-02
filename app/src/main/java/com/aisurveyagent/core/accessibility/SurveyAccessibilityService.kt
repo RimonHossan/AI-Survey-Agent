@@ -100,13 +100,21 @@ class SurveyAccessibilityService : AccessibilityService() {
     private fun performAutoFillOrClick(root: AccessibilityNodeInfo, answerText: String) {
         val editableNodes = mutableListOf<AccessibilityNodeInfo>()
         collectEditableNodes(root, editableNodes)
-        if (AutoFillTargetPolicy.shouldUseEditableTarget(editableNodes.size)) {
-            val args = Bundle().apply {
-                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, answerText)
+
+        // Never reinterpret a failed or ambiguous text-field route as an
+        // option-selection request. Option matching is allowed only when the
+        // active tree contains no editable target at all.
+        if (editableNodes.isNotEmpty()) {
+            if (AutoFillTargetPolicy.shouldUseEditableTarget(editableNodes.size)) {
+                val args = Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, answerText)
+                }
+                editableNodes.single().performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
             }
-            if (editableNodes.single().performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return
+            return
         }
 
+        if (!AutoFillTargetPolicy.shouldSearchOptionFallback(editableNodes.size)) return
         val matchingOption = findMatchingClickableNode(root, answerText.lowercase())
         if (matchingOption != null) matchingOption.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
