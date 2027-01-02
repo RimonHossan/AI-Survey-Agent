@@ -70,11 +70,11 @@ class FloatingOverlayService : Service() {
     private fun observeProposals() {
         serviceScope.launch {
             orchestrator.proposal.collect { p ->
-                val alertPrefix = if (p.isAttentionCheck) "⚠️ ATTENTION CHECK! Verify manually\\n" else ""
+                val alertPrefix = if (p.isAttentionCheck) "⚠️ ATTENTION CHECK! Verify manually\n" else ""
                 proposalTextView?.setTextColor(
                     if (p.isAttentionCheck) Color.parseColor("#FFAB40") else Color.parseColor("#CFD8DC")
                 )
-                proposalTextView?.text = "${alertPrefix}Q: ${p.question}\\nA: ${p.proposedAnswer.ifBlank { "-" }}\\n[${p.status} • ${p.confidence}]"
+                proposalTextView?.text = "${alertPrefix}Q: ${p.question}\nA: ${p.proposedAnswer.ifBlank { "-" }}\n[${p.status} • ${p.confidence}]"
             }
         }
     }
