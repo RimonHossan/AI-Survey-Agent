@@ -2,7 +2,6 @@ package com.aisurveyagent
 
 import com.aisurveyagent.core.accessibility.SurveyAppAllowlist
 import com.aisurveyagent.core.ai.buildGeminiRequestBodyJson
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -44,14 +43,7 @@ class Phase45ReliabilityRegressionTest {
         val trickyPrompt = "Line1\n\"Quoted\"\t\\Backslash\u0008\u000C\u0000End"
         val jsonStr = buildGeminiRequestBodyJson(trickyPrompt)
 
-        val parsed = JSONObject(jsonStr)
-        val extracted = parsed
-            .getJSONArray("contents")
-            .getJSONObject(0)
-            .getJSONArray("parts")
-            .getJSONObject(0)
-            .getString("text")
-
-        assertEquals(trickyPrompt, extracted)
+        val expected = """{"contents":[{"parts":[{"text":"Line1\n\"Quoted\"\t\\Backslash\b\f\u0000End"}]}]}"""
+        assertEquals(expected, jsonStr)
     }
 }

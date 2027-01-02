@@ -6,7 +6,6 @@ import com.aisurveyagent.domain.model.UserProfile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
@@ -365,7 +364,25 @@ open class HybridAiRouter @Inject constructor(
 }
 
 fun buildGeminiRequestBodyJson(promptText: String): String {
-    val part = JSONObject().put("text", promptText)
-    val contentObj = JSONObject().put("parts", JSONArray().put(part))
-    return JSONObject().put("contents", JSONArray().put(contentObj)).toString()
+    val sb = StringBuilder(promptText.length + 64)
+    sb.append("""{"contents":[{"parts":[{"text":"""")
+    for (ch in promptText) {
+        when (ch) {
+            '\' -> sb.append("\\")
+            '"' -> sb.append("\"")
+            '' -> sb.append("\b")
+            '' -> sb.append("\f")
+            '
+' -> sb.append("\n")
+            '' -> sb.append("\r")
+            '	' -> sb.append("\t")
+            else -> if (ch.code < 0x20) {
+                sb.append(String.format("\u%04x", ch.code))
+            } else {
+                sb.append(ch)
+            }
+        }
+    }
+    sb.append(""""}]}]}""")
+    return sb.toString()
 }
