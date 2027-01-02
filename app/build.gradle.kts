@@ -83,6 +83,13 @@ android {
         getByName("androidTest").assets.srcDirs("$projectDir/schemas")
     }
 
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = false
+        htmlReport = true
+        xmlReport = true
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
