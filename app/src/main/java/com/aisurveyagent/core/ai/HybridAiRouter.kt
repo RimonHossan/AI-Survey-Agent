@@ -365,24 +365,23 @@ open class HybridAiRouter @Inject constructor(
 
 fun buildGeminiRequestBodyJson(promptText: String): String {
     val sb = StringBuilder(promptText.length + 64)
-    sb.append("""{"contents":[{"parts":[{"text":"""")
+    sb.append("{\"contents\":[{\"parts\":[{\"text\":\"")
     for (ch in promptText) {
         when (ch) {
-            '\' -> sb.append("\\")
-            '"' -> sb.append("\"")
-            '' -> sb.append("\b")
-            '' -> sb.append("\f")
-            '
-' -> sb.append("\n")
-            '' -> sb.append("\r")
-            '	' -> sb.append("\t")
+            '\\' -> sb.append("\\\\")
+            '"' -> sb.append("\\\"")
+            '\b' -> sb.append("\\b")
+            '\u000C' -> sb.append("\\f")
+            '\n' -> sb.append("\\n")
+            '\r' -> sb.append("\\r")
+            '\t' -> sb.append("\\t")
             else -> if (ch.code < 0x20) {
-                sb.append(String.format("\u%04x", ch.code))
+                sb.append(String.format("\\u%04x", ch.code))
             } else {
                 sb.append(ch)
             }
         }
     }
-    sb.append(""""}]}]}""")
+    sb.append("\"}]}]}")
     return sb.toString()
 }
