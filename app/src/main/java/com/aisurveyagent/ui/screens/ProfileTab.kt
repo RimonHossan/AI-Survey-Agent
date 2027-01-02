@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,11 +32,22 @@ fun ProfileTab(profileRepository: UserProfileRepository) {
     val scope = rememberCoroutineScope()
     val savedProfile by profileRepository.observeProfile().collectAsState(initial = null)
 
-    var fullName by rememberSaveable(savedProfile) { mutableStateOf(savedProfile?.fullName ?: "") }
-    var age by rememberSaveable(savedProfile) { mutableStateOf(savedProfile?.age ?: "") }
-    var occupation by rememberSaveable(savedProfile) { mutableStateOf(savedProfile?.occupation ?: "") }
-    var country by rememberSaveable(savedProfile) { mutableStateOf(savedProfile?.country ?: "") }
+    var fullName by rememberSaveable { mutableStateOf("") }
+    var age by rememberSaveable { mutableStateOf("") }
+    var occupation by rememberSaveable { mutableStateOf("") }
+    var country by rememberSaveable { mutableStateOf("") }
+    var hasUserEdited by rememberSaveable { mutableStateOf(false) }
     var saveMessage by rememberSaveable { mutableStateOf("") }
+
+    LaunchedEffect(savedProfile) {
+        val profile = savedProfile ?: return@LaunchedEffect
+        if (!hasUserEdited) {
+            fullName = profile.fullName
+            age = profile.age
+            occupation = profile.occupation
+            country = profile.country
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -62,10 +74,10 @@ fun ProfileTab(profileRepository: UserProfileRepository) {
             )
         }
 
-        OutlinedTextField(value = fullName, onValueChange = { fullName = it }, label = { Text("Full Name") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = age, onValueChange = { age = it }, label = { Text("Age") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = occupation, onValueChange = { occupation = it }, label = { Text("Occupation") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = country, onValueChange = { country = it }, label = { Text("Country") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = fullName, onValueChange = { fullName = it; hasUserEdited = true }, label = { Text("Full Name") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = age, onValueChange = { age = it; hasUserEdited = true }, label = { Text("Age") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = occupation, onValueChange = { occupation = it; hasUserEdited = true }, label = { Text("Occupation") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = country, onValueChange = { country = it; hasUserEdited = true }, label = { Text("Country") }, modifier = Modifier.fillMaxWidth())
 
         Button(
             onClick = {
@@ -78,6 +90,7 @@ fun ProfileTab(profileRepository: UserProfileRepository) {
                             country = country.trim()
                         )
                     )
+                    hasUserEdited = false
                     saveMessage = "Saved to Encrypted DB!"
                 }
             },
