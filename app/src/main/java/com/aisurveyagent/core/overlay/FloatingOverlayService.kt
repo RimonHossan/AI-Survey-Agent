@@ -8,10 +8,12 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
+import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.WindowManager.BadTokenException
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -52,25 +54,34 @@ class FloatingOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        showOverlayView()
+        if (!Settings.canDrawOverlays(this)) {
+            stopSelf()
+            return
+        }
+
+        windowManager = getSystemService(WINDOW_SERVICE) as? WindowManager
+        if (windowManager == null || !showOverlayView()) {
+            stopSelf()
+            return
+        }
         observeProposals()
     }
 
     private fun observeProposals() {
         serviceScope.launch {
             orchestrator.proposal.collect { p ->
-                val alertPrefix = if (p.isAttentionCheck) "⚠️ ATTENTION CHECK! Verify manually\n" else ""
+                val alertPrefix = if (p.isAttentionCheck) "⚠️ ATTENTION CHECK! Verify manually\\n" else ""
                 proposalTextView?.setTextColor(
                     if (p.isAttentionCheck) Color.parseColor("#FFAB40") else Color.parseColor("#CFD8DC")
                 )
-                proposalTextView?.text = "${alertPrefix}Q: ${p.question}\nA: ${p.proposedAnswer.ifBlank { "-" }}\n[${p.status} • ${p.confidence}]"
+                proposalTextView?.text = "${alertPrefix}Q: ${p.question}\\nA: ${p.proposedAnswer.ifBlank { "-" }}\\n[${p.status} • ${p.confidence}]"
             }
         }
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun showOverlayView() {
+    private fun showOverlayView(): Boolean {
+        val manager = windowManager ?: return false
         val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         } else {
@@ -97,7 +108,6 @@ class FloatingOverlayService : Service() {
             alpha = overlayPreferences.toAlphaFloat()
         }
 
-        // Draggable Header
         var initialX = 0
         var initialY = 0
         var initialTouchX = 0f
@@ -120,7 +130,15 @@ class FloatingOverlayService : Service() {
                     MotionEvent.ACTION_MOVE -> {
                         params.x = initialX + (event.rawX - initialTouchX).toInt()
                         params.y = initialY + (event.rawY - initialTouchY).toInt()
-                        windowManager?.updateViewLayout(container, params)
+                        if (rootView === container && container.isAttachedToWindow) {
+                            try {
+                                manager.updateViewLayout(container, params)
+                            } catch (_: IllegalArgumentException) {
+                                stopSelf()
+                            } catch (_: SecurityException) {
+                                stopSelf()
+                            }
+                        }
                         true
                     }
                     else -> false
@@ -196,14 +214,36 @@ class FloatingOverlayService : Service() {
         container.addView(controls)
         container.addView(minBtn)
 
-        rootView = container
-        windowManager?.addView(container, params)
+        return try {
+            manager.addView(container, params)
+            rootView = container
+            true
+        } catch (_: BadTokenException) {
+            proposalTextView = null
+            false
+        } catch (_: SecurityException) {
+            proposalTextView = null
+            false
+        }
     }
 
     override fun onDestroy() {
-        super.onDestroy()
         serviceScope.cancel()
-        rootView?.let { windowManager?.removeView(it) }
+        val view = rootView
         rootView = null
+        proposalTextView = null
+        if (view != null) {
+            try {
+                if (view.isAttachedToWindow) {
+                    windowManager?.removeViewImmediate(view)
+                }
+            } catch (_: IllegalArgumentException) {
+                // The window was already detached by the system.
+            } catch (_: SecurityException) {
+                // Overlay permission may have been revoked during teardown.
+            }
+        }
+        windowManager = null
+        super.onDestroy()
     }
 }
