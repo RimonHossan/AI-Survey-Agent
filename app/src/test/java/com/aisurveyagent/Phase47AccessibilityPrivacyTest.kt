@@ -13,7 +13,7 @@ import org.junit.Test
 class Phase47AccessibilityPrivacyTest {
     @Test fun screenContextClearRemovesPreviouslyCapturedText() {
         val holder = ScreenContextHolder()
-        holder.update("com.attapoll.app", "survey question with private context")
+        holder.update("com.attapoll.app", "survey question with private context", 1)
         holder.clear()
         assertEquals("", holder.snapshot.value.packageName)
         assertEquals("No screen captured yet", holder.snapshot.value.extractedText)
@@ -21,7 +21,7 @@ class Phase47AccessibilityPrivacyTest {
 
     @Test fun blankScreenContextCannotBeStored() {
         val holder = ScreenContextHolder()
-        holder.update("com.attapoll.app", "valid question")
+        holder.update("com.attapoll.app", "valid question", 1)
         holder.update("com.attapoll.app", " ")
         assertEquals("", holder.snapshot.value.packageName)
     }
@@ -45,20 +45,20 @@ class Phase47AccessibilityPrivacyTest {
     }
 
     @Test fun autoFillCommandRejectsMismatchedPackage() {
-        val command = AutoFillCommand("Approved answer", "com.attapoll.app", 10_000L)
-        assertFalse(command.isValidFor("com.android.chrome", 10_001L))
-        assertTrue(command.isValidFor("com.attapoll.app", 10_001L))
+        val command = AutoFillCommand("Approved answer", "com.attapoll.app", 7, 10_000L)
+        assertFalse(command.isValidFor("com.android.chrome", 7, 10_001L))
+        assertTrue(command.isValidFor("com.attapoll.app", 7, 10_001L))
     }
 
     @Test fun autoFillCommandRejectsExpiredOrFutureCommands() {
-        val command = AutoFillCommand("Approved answer", "com.attapoll.app", 10_000L)
-        assertFalse(command.isValidFor("com.attapoll.app", 25_001L))
-        assertFalse(command.isValidFor("com.attapoll.app", 9_999L))
+        val command = AutoFillCommand("Approved answer", "com.attapoll.app", 7, 10_000L)
+        assertFalse(command.isValidFor("com.attapoll.app", 7, 25_001L))
+        assertFalse(command.isValidFor("com.attapoll.app", 7, 9_999L))
     }
 
     @Test fun autoFillCommandRejectsBlankPayloadOrTarget() {
-        assertFalse(AutoFillCommand(" ", "com.attapoll.app", 10L).isValidFor("com.attapoll.app", 11L))
-        assertFalse(AutoFillCommand("answer", "", 10L).isValidFor("", 11L))
+        assertFalse(AutoFillCommand(" ", "com.attapoll.app", 7, 10L).isValidFor("com.attapoll.app", 7, 11L))
+        assertFalse(AutoFillCommand("answer", "", 7, 10L).isValidFor("", 7, 11L))
     }
 
     @Test fun commandBusRejectsMissingTargetAndBlankAnswer() {

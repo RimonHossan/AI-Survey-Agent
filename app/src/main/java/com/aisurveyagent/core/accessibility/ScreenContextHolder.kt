@@ -8,7 +8,8 @@ import javax.inject.Singleton
 
 data class ScreenSnapshot(
     val packageName: String = "",
-    val extractedText: String = "No screen captured yet"
+    val extractedText: String = "No screen captured yet",
+    val windowId: Int = -1
 )
 
 @Singleton
@@ -16,12 +17,12 @@ class ScreenContextHolder @Inject constructor() {
     private val _snapshot = MutableStateFlow(ScreenSnapshot())
     val snapshot: StateFlow<ScreenSnapshot> = _snapshot.asStateFlow()
 
-    fun update(packageName: String, text: String) {
-        if (packageName.isBlank() || text.isBlank()) {
+    fun update(packageName: String, text: String, windowId: Int = -1) {
+        if (packageName.isBlank() || text.isBlank() || windowId < 0) {
             clear()
             return
         }
-        _snapshot.value = ScreenSnapshot(packageName, text.take(400))
+        _snapshot.value = ScreenSnapshot(packageName, text.take(400), windowId)
     }
 
     fun clear() {

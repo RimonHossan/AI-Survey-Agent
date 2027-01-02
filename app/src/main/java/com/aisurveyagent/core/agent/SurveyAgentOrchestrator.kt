@@ -54,7 +54,8 @@ data class AgentProposal(
     val privacyBadge: String = "",
     val errorNote: String = "",
     val profileId: String = "default",
-    val sourcePackageName: String = ""
+    val sourcePackageName: String = "",
+    val sourceWindowId: Int = -1
 )
 
 @Singleton
@@ -141,7 +142,8 @@ class SurveyAgentOrchestrator @Inject constructor(
                     dailyGoal = goal,
                     qualityNote = AnswerSanitizer.evaluateQualityNote(cached, qType),
                     profileId = activeProfileId,
-                    sourcePackageName = snapshot.packageName
+                    sourcePackageName = snapshot.packageName,
+                    sourceWindowId = snapshot.windowId
                 )
                 return
             }
@@ -162,7 +164,8 @@ class SurveyAgentOrchestrator @Inject constructor(
                     dailyGoal = goal,
                     qualityNote = AnswerSanitizer.evaluateQualityNote(ruleAnswer, qType),
                     profileId = activeProfileId,
-                    sourcePackageName = snapshot.packageName
+                    sourcePackageName = snapshot.packageName,
+                    sourceWindowId = snapshot.windowId
                 )
                 return
             }
@@ -199,7 +202,8 @@ class SurveyAgentOrchestrator @Inject constructor(
                 privacyBadge = privacyBadge,
                 errorNote = errorNote,
                 profileId = activeProfileId,
-                sourcePackageName = snapshot.packageName
+                sourcePackageName = snapshot.packageName,
+                    sourceWindowId = snapshot.windowId
             )
         } finally {
             if (currentJob != null) activeJobs.remove(currentJob)
@@ -297,7 +301,11 @@ class SurveyAgentOrchestrator @Inject constructor(
                         profileId = current.profileId
                     )
                 }
-                autoFillCommandBus.dispatch(current.proposedAnswer, current.sourcePackageName)
+                autoFillCommandBus.dispatch(
+                    answerText = current.proposedAnswer,
+                    targetPackageName = current.sourcePackageName,
+                    targetWindowId = current.sourceWindowId
+                )
                 approvedCount = pacingGuardrail.recordApproved()
                 dailyGoalTracker.recordApproval()
                 reminderMsg = breakReminder.recordApprovalAndCheck()

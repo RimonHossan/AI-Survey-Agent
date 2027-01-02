@@ -11,6 +11,7 @@ import com.aisurveyagent.core.service.AgentStateManager
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -24,19 +25,32 @@ class SurveyAccessibilityService : AccessibilityService() {
     @Inject lateinit var autoFillCommandBus: AutoFillCommandBus
     @Inject lateinit var appAllowlist: SurveyAppAllowlist
     @Inject lateinit var eventDebouncer: ScreenEventDebouncer
+    @Inject lateinit var autoFillExecutionPolicy: AutoFillExecutionPolicy
     @Inject lateinit var overlayActionBus: OverlayActionBus
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var commandCollectionJob: Job? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        serviceScope.launch {
+        eventDebouncer.reset()
+        screenContextHolder.clear()
+        commandCollectionJob?.cancel()
+        commandCollectionJob = serviceScope.launch {
             autoFillCommandBus.commands.collect { cmd ->
+                val root = rootInActiveWindow ?: return@collect
+                val activePackage = root.packageName?.toString().orEmpty()
+                if (!autoFillExecutionPolicy.canExecute(
+                        command = cmd,
+                        activePackageName = activePackage,
+                        activeWindowId = root.windowId,
+                        nowMillis = System.currentTimeMillis(),
+                        emergencyStopped = agentStateManager.state.value == AgentRunState.EMERGENCY_STOPPED
+                    )
+                ) return@collect
+
+                // Recheck immediately before acting; Emergency Stop may have changed while resolving the root.
                 if (agentStateManager.state.value == AgentRunState.EMERGENCY_STOPPED) return@collect
-                val root = rootInActiveWindow
-                val activePackage = root?.packageName?.toString().orEmpty()
-                if (root == null || !cmd.isValidFor(activePackage, System.currentTimeMillis())) return@collect
-                if (SensitiveAppShield.isSensitivePackage(activePackage) || !appAllowlist.isAllowed(activePackage)) return@collect
                 performAutoFillOrClick(root, cmd.answerText)
             }
         }
@@ -45,49 +59,62 @@ class SurveyAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (agentStateManager.state.value == AgentRunState.EMERGENCY_STOPPED) {
             screenContextHolder.clear()
+            eventDebouncer.reset()
             return
         }
         val root = rootInActiveWindow
         if (root == null) {
             screenContextHolder.clear()
+            eventDebouncer.reset()
             return
         }
         val pkg = root.packageName?.toString().orEmpty()
         if (pkg.isBlank() || pkg == packageName) {
             screenContextHolder.clear()
+            eventDebouncer.reset()
             return
         }
         if (SensitiveAppShield.isSensitivePackage(pkg)) {
             screenContextHolder.clear()
+            eventDebouncer.reset()
             if (!overlayActionBus.isPaused.value) overlayActionBus.emit(OverlayAction.PAUSED)
             return
         }
         if (!appAllowlist.isAllowed(pkg)) {
             screenContextHolder.clear()
+            eventDebouncer.reset()
             return
         }
 
         val collected = StringBuilder()
         collectText(root, collected, maxChars = 400)
         val extracted = collected.toString().trim()
-        if (eventDebouncer.shouldProcess(pkg, extracted)) {
-            screenContextHolder.update(pkg, extracted)
+        if (eventDebouncer.shouldProcess(pkg, extracted, windowId = root.windowId)) {
+            screenContextHolder.update(pkg, extracted, root.windowId)
+        } else {
+            val previous = screenContextHolder.snapshot.value
+            if (previous.packageName != pkg ||
+                previous.windowId != root.windowId ||
+                previous.extractedText != extracted
+            ) {
+                screenContextHolder.clear()
+            }
         }
     }
 
     private fun performAutoFillOrClick(root: AccessibilityNodeInfo, answerText: String) {
-            val editableNode = findEditableNode(root)
-            if (editableNode != null) {
-                val args = Bundle().apply {
-                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, answerText)
-                }
-                if (editableNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return
+        val editableNode = findEditableNode(root)
+        if (editableNode != null) {
+            val args = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, answerText)
             }
+            if (editableNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return
+        }
 
-            val matchingOption = findMatchingClickableNode(root, answerText.lowercase())
-            if (matchingOption != null) {
-                if (matchingOption.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
-            }
+        val matchingOption = findMatchingClickableNode(root, answerText.lowercase())
+        if (matchingOption != null) {
+            matchingOption.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }
     }
 
     private fun findEditableNode(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
@@ -131,10 +158,14 @@ class SurveyAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {
         screenContextHolder.clear()
+        eventDebouncer.reset()
     }
 
     override fun onDestroy() {
         screenContextHolder.clear()
+        eventDebouncer.reset()
+        commandCollectionJob?.cancel()
+        commandCollectionJob = null
         serviceScope.cancel()
         super.onDestroy()
     }
