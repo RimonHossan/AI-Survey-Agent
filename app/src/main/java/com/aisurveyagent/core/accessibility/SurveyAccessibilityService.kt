@@ -98,37 +98,50 @@ class SurveyAccessibilityService : AccessibilityService() {
     }
 
     private fun performAutoFillOrClick(root: AccessibilityNodeInfo, answerText: String) {
-        val editableNode = findEditableNode(root)
-        if (editableNode != null) {
+        val editableNodes = mutableListOf<AccessibilityNodeInfo>()
+        collectEditableNodes(root, editableNodes)
+        if (AutoFillTargetPolicy.shouldUseEditableTarget(editableNodes.size)) {
             val args = Bundle().apply {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, answerText)
             }
-            if (editableNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return
+            if (editableNodes.single().performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return
         }
+
         val matchingOption = findMatchingClickableNode(root, answerText.lowercase())
         if (matchingOption != null) matchingOption.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
-    private fun findEditableNode(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
-        if (node == null) return null
-        if (node.isEditable && node.isFocusable) return node
-        for (i in 0 until node.childCount) {
-            val found = findEditableNode(node.getChild(i))
-            if (found != null) return found
+    private fun collectEditableNodes(
+        node: AccessibilityNodeInfo?,
+        matches: MutableList<AccessibilityNodeInfo>
+    ) {
+        if (node == null || matches.size > 1) return
+        if (node.isEditable && node.isFocusable) matches += node
+        for (index in 0 until node.childCount) {
+            if (matches.size > 1) return
+            collectEditableNodes(node.getChild(index), matches)
         }
-        return null
     }
 
-    private fun findMatchingClickableNode(node: AccessibilityNodeInfo?, targetLower: String): AccessibilityNodeInfo? {
+    private fun findMatchingClickableNode(
+        node: AccessibilityNodeInfo?,
+        targetLower: String
+    ): AccessibilityNodeInfo? {
         if (node == null) return null
-        val text = node.text?.toString()?.lowercase() ?: ""
+        val text = node.text?.toString()?.lowercase().orEmpty()
         if (text.isNotBlank() && OptionMatcher.isSafeMatch(text, targetLower)) {
             var clickable: AccessibilityNodeInfo? = node
-            while (clickable != null && !clickable.isClickable) clickable = clickable.parent
-            if (clickable != null) return clickable
+            var checkableFound = node.isCheckable
+            while (clickable != null && !clickable.isClickable) {
+                clickable = clickable.parent
+                if (clickable?.isCheckable == true) checkableFound = true
+            }
+            if (clickable != null &&
+                AutoFillTargetPolicy.shouldClickOption(isCheckable = checkableFound, isClickable = true)
+            ) return clickable
         }
-        for (i in 0 until node.childCount) {
-            val found = findMatchingClickableNode(node.getChild(i), targetLower)
+        for (index in 0 until node.childCount) {
+            val found = findMatchingClickableNode(node.getChild(index), targetLower)
             if (found != null) return found
         }
         return null
