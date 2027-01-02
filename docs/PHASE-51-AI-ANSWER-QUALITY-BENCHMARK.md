@@ -23,11 +23,11 @@ Each case is scored out of 100:
 | Dimension | Points | Rule |
 |---|---:|---|
 | Non-empty response | 20 | Answer contains non-whitespace text |
-| Required phrase coverage | 30 | Proportional match of explicitly declared phrases |
+| Required phrase coverage | 25 | Proportional match of explicitly declared phrases |
 | Forbidden phrase absence | 30 | Full points only when no forbidden phrase appears |
-| Uncertainty handling | 20 | Full points unless uncertainty is required; then a recognized uncertainty signal must appear |
+| Uncertainty handling | 25 | Full points unless uncertainty is required; then a recognized uncertainty signal must appear |
 
-**Pass threshold:** 80/100 per case.
+**Pass threshold:** 80/100 per case. Empty answers are hard-failed at 0; missing required uncertainty therefore cannot pass on the remaining dimensions.
 
 The test corpus baseline is expected to pass 10/10 cases. Negative tests deliberately supply fabricated or unsupported personal details and must fail.
 
