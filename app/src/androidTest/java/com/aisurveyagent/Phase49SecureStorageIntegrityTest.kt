@@ -64,8 +64,10 @@ class Phase49SecureStorageIntegrityTest {
 
         storage.putString(key, "protected-value")
         val encoded = prefs.getString(key, null) ?: error("Expected stored ciphertext")
-        val replacement = if (encoded.endsWith("A")) "B" else "A"
-        prefs.edit().putString(key, encoded.dropLast(1) + replacement).commit()
+        val combined = Base64.decode(encoded.removePrefix("v2:"), Base64.NO_WRAP)
+        combined[combined.lastIndex] = (combined.last().toInt() xor 0x01).toByte()
+        val tampered = "v2:" + Base64.encodeToString(combined, Base64.NO_WRAP)
+        prefs.edit().putString(key, tampered).commit()
         assertNull(storage.getString(key))
         storage.remove(key)
     }
