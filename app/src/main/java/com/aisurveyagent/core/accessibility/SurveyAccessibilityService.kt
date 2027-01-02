@@ -1,9 +1,6 @@
 package com.aisurveyagent.core.accessibility
 
 import android.accessibilityservice.AccessibilityService
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -35,25 +32,40 @@ class SurveyAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         serviceScope.launch {
             autoFillCommandBus.commands.collect { cmd ->
-                if (agentStateManager.state.value != AgentRunState.EMERGENCY_STOPPED) {
-                    performAutoFillOrClick(cmd.answerText)
-                }
+                if (agentStateManager.state.value == AgentRunState.EMERGENCY_STOPPED) return@collect
+                val root = rootInActiveWindow
+                val activePackage = root?.packageName?.toString().orEmpty()
+                if (root == null || !cmd.isValidFor(activePackage, System.currentTimeMillis())) return@collect
+                if (SensitiveAppShield.isSensitivePackage(activePackage) || !appAllowlist.isAllowed(activePackage)) return@collect
+                performAutoFillOrClick(root, cmd.answerText)
             }
         }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (agentStateManager.state.value == AgentRunState.EMERGENCY_STOPPED) return
-        val root = rootInActiveWindow ?: return
-        val pkg = root.packageName?.toString() ?: return
-        if (pkg == packageName) return
-        if (SensitiveAppShield.isSensitivePackage(pkg)) {
-            if (!overlayActionBus.isPaused.value) {
-                overlayActionBus.emit(OverlayAction.PAUSED)
-            }
+        if (agentStateManager.state.value == AgentRunState.EMERGENCY_STOPPED) {
+            screenContextHolder.clear()
             return
         }
-        if (!appAllowlist.isAllowed(pkg)) return
+        val root = rootInActiveWindow
+        if (root == null) {
+            screenContextHolder.clear()
+            return
+        }
+        val pkg = root.packageName?.toString().orEmpty()
+        if (pkg.isBlank() || pkg == packageName) {
+            screenContextHolder.clear()
+            return
+        }
+        if (SensitiveAppShield.isSensitivePackage(pkg)) {
+            screenContextHolder.clear()
+            if (!overlayActionBus.isPaused.value) overlayActionBus.emit(OverlayAction.PAUSED)
+            return
+        }
+        if (!appAllowlist.isAllowed(pkg)) {
+            screenContextHolder.clear()
+            return
+        }
 
         val collected = StringBuilder()
         collectText(root, collected, maxChars = 400)
@@ -63,9 +75,7 @@ class SurveyAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun performAutoFillOrClick(answerText: String) {
-        val root = rootInActiveWindow
-        if (root != null) {
+    private fun performAutoFillOrClick(root: AccessibilityNodeInfo, answerText: String) {
             val editableNode = findEditableNode(root)
             if (editableNode != null) {
                 val args = Bundle().apply {
@@ -78,10 +88,6 @@ class SurveyAccessibilityService : AccessibilityService() {
             if (matchingOption != null) {
                 if (matchingOption.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
             }
-        }
-
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("AI Survey Answer", answerText))
     }
 
     private fun findEditableNode(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
@@ -123,10 +129,13 @@ class SurveyAccessibilityService : AccessibilityService() {
         }
     }
 
-    override fun onInterrupt() {}
+    override fun onInterrupt() {
+        screenContextHolder.clear()
+    }
 
     override fun onDestroy() {
-        super.onDestroy()
+        screenContextHolder.clear()
         serviceScope.cancel()
+        super.onDestroy()
     }
 }

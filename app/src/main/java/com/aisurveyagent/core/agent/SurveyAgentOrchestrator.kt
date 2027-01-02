@@ -53,7 +53,8 @@ data class AgentProposal(
     val breakReminder: String = "",
     val privacyBadge: String = "",
     val errorNote: String = "",
-    val profileId: String = "default"
+    val profileId: String = "default",
+    val sourcePackageName: String = ""
 )
 
 @Singleton
@@ -139,7 +140,8 @@ class SurveyAgentOrchestrator @Inject constructor(
                     dailyApprovedCount = todayCount,
                     dailyGoal = goal,
                     qualityNote = AnswerSanitizer.evaluateQualityNote(cached, qType),
-                    profileId = activeProfileId
+                    profileId = activeProfileId,
+                    sourcePackageName = snapshot.packageName
                 )
                 return
             }
@@ -159,7 +161,8 @@ class SurveyAgentOrchestrator @Inject constructor(
                     dailyApprovedCount = todayCount,
                     dailyGoal = goal,
                     qualityNote = AnswerSanitizer.evaluateQualityNote(ruleAnswer, qType),
-                    profileId = activeProfileId
+                    profileId = activeProfileId,
+                    sourcePackageName = snapshot.packageName
                 )
                 return
             }
@@ -195,7 +198,8 @@ class SurveyAgentOrchestrator @Inject constructor(
                 qualityNote = AnswerSanitizer.evaluateQualityNote(cleanAnswer, qType),
                 privacyBadge = privacyBadge,
                 errorNote = errorNote,
-                profileId = activeProfileId
+                profileId = activeProfileId,
+                sourcePackageName = snapshot.packageName
             )
         } finally {
             if (currentJob != null) activeJobs.remove(currentJob)
@@ -293,7 +297,7 @@ class SurveyAgentOrchestrator @Inject constructor(
                         profileId = current.profileId
                     )
                 }
-                autoFillCommandBus.dispatch(current.proposedAnswer)
+                autoFillCommandBus.dispatch(current.proposedAnswer, current.sourcePackageName)
                 approvedCount = pacingGuardrail.recordApproved()
                 dailyGoalTracker.recordApproval()
                 reminderMsg = breakReminder.recordApprovalAndCheck()

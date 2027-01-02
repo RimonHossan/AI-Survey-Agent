@@ -17,6 +17,14 @@ class ScreenContextHolder @Inject constructor() {
     val snapshot: StateFlow<ScreenSnapshot> = _snapshot.asStateFlow()
 
     fun update(packageName: String, text: String) {
-        _snapshot.value = ScreenSnapshot(packageName, text)
+        if (packageName.isBlank() || text.isBlank()) {
+            clear()
+            return
+        }
+        _snapshot.value = ScreenSnapshot(packageName, text.take(400))
+    }
+
+    fun clear() {
+        _snapshot.value = ScreenSnapshot()
     }
 }
