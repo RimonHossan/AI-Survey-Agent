@@ -164,7 +164,8 @@ class SurveyAgentOrchestrator @Inject constructor(
                     dailyGoal = goal,
                     qualityNote = AnswerSanitizer.evaluateQualityNote(ruleAnswer, qType),
                     profileId = activeProfileId,
-                    sourcePackageName = snapshot.packageName
+                    sourcePackageName = snapshot.packageName,
+                    sourceWindowId = snapshot.windowId
                 )
                 return
             }
@@ -201,7 +202,8 @@ class SurveyAgentOrchestrator @Inject constructor(
                 privacyBadge = privacyBadge,
                 errorNote = errorNote,
                 profileId = activeProfileId,
-                sourcePackageName = snapshot.packageName
+                sourcePackageName = snapshot.packageName,
+                    sourceWindowId = snapshot.windowId
             )
         } finally {
             if (currentJob != null) activeJobs.remove(currentJob)
