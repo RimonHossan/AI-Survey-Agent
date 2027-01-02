@@ -72,7 +72,7 @@ class KeystoreSecureStorage @Inject constructor(
 
     private fun decryptVersioned(key: String, encoded: String): String? {
         val combined = Base64.decode(encoded, Base64.NO_WRAP)
-        if (combined.size <= IV_LENGTH_BYTES + TAG_LENGTH_BYTES) return null
+        if (combined.size < IV_LENGTH_BYTES + TAG_LENGTH_BYTES) return null
         val iv = combined.copyOfRange(0, IV_LENGTH_BYTES)
         val ciphertext = combined.copyOfRange(IV_LENGTH_BYTES, combined.size)
         val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -83,7 +83,7 @@ class KeystoreSecureStorage @Inject constructor(
 
     private fun decryptLegacy(encoded: String): String? {
         val combined = Base64.decode(encoded, Base64.NO_WRAP)
-        if (combined.size <= IV_LENGTH_BYTES + TAG_LENGTH_BYTES) return null
+        if (combined.size < IV_LENGTH_BYTES + TAG_LENGTH_BYTES) return null
         val iv = combined.copyOfRange(0, IV_LENGTH_BYTES)
         val ciphertext = combined.copyOfRange(IV_LENGTH_BYTES, combined.size)
         val cipher = Cipher.getInstance(TRANSFORMATION)
