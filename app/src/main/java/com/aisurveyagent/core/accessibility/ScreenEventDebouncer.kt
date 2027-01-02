@@ -15,21 +15,30 @@ class ScreenEventDebouncer @Inject constructor() {
         nowMillis: Long = System.currentTimeMillis(),
         cooldownMillis: Long = 800L
     ): Boolean {
+        val cleanedPackage = packageName.trim()
         val cleaned = extractedText.trim()
-        if (cleaned.isBlank()) return false
+        if (cleanedPackage.isBlank() || cleaned.isBlank()) {
+            reset()
+            return false
+        }
 
         val textHash = cleaned.hashCode()
-        if (packageName == lastPackage && textHash == lastTextHash) {
-            return false
+        // A package/window transition must not be delayed by the previous app's cooldown.
+        if (cleanedPackage != lastPackage || nowMillis < lastAcceptedAtMillis) {
+            accept(cleanedPackage, textHash, nowMillis)
+            return true
         }
-        if (lastAcceptedAtMillis > 0L && (nowMillis - lastAcceptedAtMillis) < cooldownMillis) {
-            return false
-        }
+        if (textHash == lastTextHash) return false
+        if (nowMillis - lastAcceptedAtMillis < cooldownMillis) return false
 
+        accept(cleanedPackage, textHash, nowMillis)
+        return true
+    }
+
+    private fun accept(packageName: String, textHash: Int, nowMillis: Long) {
         lastPackage = packageName
         lastTextHash = textHash
         lastAcceptedAtMillis = nowMillis
-        return true
     }
 
     fun reset() {
