@@ -9,7 +9,7 @@ class Phase08AutoFillTest {
     @Test
     fun autoFillCommandBus_rejectsBlankAndAcceptsValidAnswer() {
         val bus = AutoFillCommandBus()
-        assertFalse(bus.dispatch("   "))
-        assertTrue(bus.dispatch("Senior Manager (Software Developer)"))
+        assertFalse(bus.dispatch("   ", "com.attapoll.app"))
+        assertTrue(bus.dispatch("Senior Manager (Software Developer)", "com.attapoll.app"))
     }
 }
