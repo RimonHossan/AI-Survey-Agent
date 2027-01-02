@@ -349,6 +349,12 @@ open class HybridAiRouter @Inject constructor(
                     .getString("text")
                     .trim()
 
+                // A syntactically valid provider payload is not a usable answer
+                // when its candidate text is empty or whitespace-only.
+                if (text.isBlank()) {
+                    return CloudCallOutcome(errorCategory = AiErrorCategory.INVALID_RESPONSE, httpStatus = 200)
+                }
+
                 val usage = json.optJSONObject("usageMetadata")
                 val hasUsage = usage != null && (usage.has("promptTokenCount") || usage.has("candidatesTokenCount"))
                 val inTokens = usage?.optInt("promptTokenCount", 0) ?: 0
@@ -373,6 +379,9 @@ open class HybridAiRouter @Inject constructor(
             .replace("\\n", "\n")
             .replace("\\\"", "\"")
             .trim()
+        if (extractedText.isBlank()) {
+            return CloudCallOutcome(errorCategory = AiErrorCategory.INVALID_RESPONSE, httpStatus = 200)
+        }
         val inMatch = Regex("\"promptTokenCount\"\\s*:\\s*(\\d+)").find(trimmed)
         val outMatch = Regex("\"candidatesTokenCount\"\\s*:\\s*(\\d+)").find(trimmed)
         val hasUsage = inMatch != null || outMatch != null
