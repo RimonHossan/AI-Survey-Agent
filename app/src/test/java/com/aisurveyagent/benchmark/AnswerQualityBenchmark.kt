@@ -52,12 +52,12 @@ object AnswerQualityBenchmark {
         val answer = testCase.answer.trim().lowercase()
         val nonEmpty = answer.isNotEmpty()
         val required = testCase.requiredPhrases.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
-        val matchedRequired = required.count(answer::contains)
+        val matchedRequired = required.count { phrase -> answer.contains(phrase) }
         val coverage = if (required.isEmpty()) 1.0 else matchedRequired.toDouble() / required.size
         val forbiddenCount = testCase.forbiddenPhrases
             .map { it.trim().lowercase() }
             .filter { it.isNotEmpty() }
-            .count(answer::contains)
+            .count { phrase -> answer.contains(phrase) }
         val uncertaintySatisfied = !testCase.requiresUncertainty ||
             uncertaintySignals.any(answer::contains)
 
