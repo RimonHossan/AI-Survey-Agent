@@ -193,7 +193,7 @@ open class HybridAiRouter @Inject constructor(
             .take(maxLength)
 
     private fun escapePromptValue(value: String): String =
-        value.replace("\\\\", "\\\\\\\\").replace("\"", "\\\\"")
+        value.replace("\\", "/").replace("\"", "'")
 
     protected open val connectTimeoutMs: Int = 10000
     protected open val readTimeoutMs: Int = 15000
