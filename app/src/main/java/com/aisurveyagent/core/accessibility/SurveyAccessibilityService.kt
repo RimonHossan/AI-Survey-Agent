@@ -89,7 +89,7 @@ class SurveyAccessibilityService : AccessibilityService() {
         val collected = StringBuilder()
         collectText(root, collected, maxChars = 400)
         val extracted = collected.toString().trim()
-        if (eventDebouncer.shouldProcess(pkg, extracted)) {
+        if (eventDebouncer.shouldProcess(pkg, extracted, windowId = root.windowId)) {
             screenContextHolder.update(pkg, extracted, root.windowId)
         } else {
             val previous = screenContextHolder.snapshot.value
