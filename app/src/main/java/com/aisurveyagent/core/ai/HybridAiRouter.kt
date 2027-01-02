@@ -269,7 +269,7 @@ open class HybridAiRouter @Inject constructor(
                 customInstruction = getCustomInstruction(),
                 safeQuestion = safeQuestion
             )
-            val bodyJson = buildRequestBodyJson(promptText)
+            val bodyJson = buildGeminiRequestBodyJson(promptText)
 
             conn.outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) }
 
@@ -293,12 +293,6 @@ open class HybridAiRouter @Inject constructor(
         } finally {
             conn?.disconnect()
         }
-    }
-
-    fun buildRequestBodyJson(promptText: String): String {
-        val part = JSONObject().put("text", promptText)
-        val contentObj = JSONObject().put("parts", JSONArray().put(part))
-        return JSONObject().put("contents", JSONArray().put(contentObj)).toString()
     }
 
     fun parseGeminiResponse(responseText: String): CloudCallOutcome {
@@ -368,4 +362,10 @@ open class HybridAiRouter @Inject constructor(
             else -> "Local fallback ready (Configure Gemini API Key for open-ended answers)."
         }
     }
+}
+
+fun buildGeminiRequestBodyJson(promptText: String): String {
+    val part = JSONObject().put("text", promptText)
+    val contentObj = JSONObject().put("parts", JSONArray().put(part))
+    return JSONObject().put("contents", JSONArray().put(contentObj)).toString()
 }

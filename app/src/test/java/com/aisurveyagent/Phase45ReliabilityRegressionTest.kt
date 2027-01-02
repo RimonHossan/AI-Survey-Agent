@@ -1,9 +1,7 @@
 package com.aisurveyagent
 
 import com.aisurveyagent.core.accessibility.SurveyAppAllowlist
-import com.aisurveyagent.core.ai.BudgetGuardrail
-import com.aisurveyagent.core.ai.HybridAiRouter
-import com.aisurveyagent.core.security.SecureStorage
+import com.aisurveyagent.core.ai.buildGeminiRequestBodyJson
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -42,13 +40,9 @@ class Phase45ReliabilityRegressionTest {
     }
 
     @Test
-    fun rm10_buildRequestBodyJsonSafelyEscapesControlCharactersAndQuotes() {
-        val router = HybridAiRouter(
-            secureStorage = InMemorySecureStorage(),
-            budgetGuardrail = BudgetGuardrail(InMemorySecureStorage())
-        )
+    fun rm10_buildGeminiRequestBodyJsonSafelyEscapesControlCharactersAndQuotes() {
         val trickyPrompt = "Line1\n\"Quoted\"\t\\Backslash\u0008\u000C\u0000End"
-        val jsonStr = router.buildRequestBodyJson(trickyPrompt)
+        val jsonStr = buildGeminiRequestBodyJson(trickyPrompt)
 
         val parsed = JSONObject(jsonStr)
         val extracted = parsed
@@ -59,12 +53,5 @@ class Phase45ReliabilityRegressionTest {
             .getString("text")
 
         assertEquals(trickyPrompt, extracted)
-    }
-
-    private class InMemorySecureStorage : SecureStorage(null) {
-        private val map = mutableMapOf<String, String>()
-        override fun putString(key: String, value: String) { map[key] = value }
-        override fun getString(key: String): String? = map[key]
-        override fun remove(key: String) { map.remove(key) }
     }
 }
