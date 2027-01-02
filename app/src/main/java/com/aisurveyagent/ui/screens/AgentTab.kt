@@ -58,7 +58,6 @@ fun AgentTab(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val agentState by agentStateManager.state.collectAsState()
-    val lastOverlayAction by overlayActionBus.lastAction.collectAsState()
     val proposal by orchestrator.proposal.collectAsState()
     var editableAnswer by rememberSaveable(proposal.proposedAnswer) { mutableStateOf(proposal.proposedAnswer) }
     var notifGranted by remember { mutableStateOf(PermissionManager.hasNotificationPermission(context)) }
