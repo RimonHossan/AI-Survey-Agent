@@ -30,8 +30,11 @@ data class AutoFillCommand(
 
 @Singleton
 class AutoFillCommandBus @Inject constructor(
-    private val overlayActionBus: OverlayActionBus = OverlayActionBus()
+    private val overlayActionBus: OverlayActionBus
 ) {
+    // Keep a plain secondary constructor for isolated unit tests; Hilt injects only the primary.
+    constructor() : this(OverlayActionBus())
+
     private val _commands = MutableSharedFlow<AutoFillCommand>(extraBufferCapacity = 4)
     val commands: SharedFlow<AutoFillCommand> = _commands.asSharedFlow()
 
