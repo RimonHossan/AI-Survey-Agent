@@ -26,14 +26,14 @@ class ScreenEventDebouncer @Inject constructor() {
 
         val textHash = cleaned.hashCode()
         // A package/window transition must not be delayed by the previous app's cooldown.
-        if (cleanedPackage != lastPackage || nowMillis < lastAcceptedAtMillis) {
+        if (cleanedPackage != lastPackage || windowId != lastWindowId || nowMillis < lastAcceptedAtMillis) {
             accept(cleanedPackage, windowId, textHash, nowMillis)
             return true
         }
         if (textHash == lastTextHash) return false
         if (nowMillis - lastAcceptedAtMillis < cooldownMillis) return false
 
-        accept(cleanedPackage, textHash, nowMillis)
+        accept(cleanedPackage, windowId, textHash, nowMillis)
         return true
     }
 
