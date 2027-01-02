@@ -36,7 +36,7 @@ class AutoFillCommandBus @Inject constructor() {
         answerText: String,
         targetPackageName: String,
         issuedAtMillis: Long = System.currentTimeMillis(),
-        targetWindowId: Int
+        targetWindowId: Int = -1
     ): Boolean {
         if (answerText.isBlank() || targetPackageName.isBlank() || targetWindowId < 0) return false
         return _commands.tryEmit(
