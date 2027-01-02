@@ -1,5 +1,6 @@
 package com.aisurveyagent.core.accessibility
 
+import com.aisurveyagent.core.overlay.OverlayActionBus
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -28,7 +29,9 @@ data class AutoFillCommand(
 }
 
 @Singleton
-class AutoFillCommandBus @Inject constructor() {
+class AutoFillCommandBus @Inject constructor(
+    private val overlayActionBus: OverlayActionBus
+) {
     private val _commands = MutableSharedFlow<AutoFillCommand>(extraBufferCapacity = 4)
     val commands: SharedFlow<AutoFillCommand> = _commands.asSharedFlow()
 
@@ -38,7 +41,9 @@ class AutoFillCommandBus @Inject constructor() {
         issuedAtMillis: Long = System.currentTimeMillis(),
         targetWindowId: Int = -1
     ): Boolean {
-        if (answerText.isBlank() || targetPackageName.isBlank() || targetWindowId < 0) return false
+        if (overlayActionBus.isPaused.value ||
+            answerText.isBlank() || targetPackageName.isBlank() || targetWindowId < 0
+        ) return false
         return _commands.tryEmit(
             AutoFillCommand(answerText, targetPackageName, targetWindowId, issuedAtMillis)
         )
