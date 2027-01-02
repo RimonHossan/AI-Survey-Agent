@@ -60,6 +60,20 @@ class Phase48AccessibilityReliabilityTest {
     }
 
     @Test
+    fun windowTransitionBypassesPreviousWindowCooldown() {
+        val debouncer = ScreenEventDebouncer()
+        assertTrue(debouncer.shouldProcess("com.attapoll.app", "Question A", windowId = 1, nowMillis = 1_000L))
+        assertTrue(debouncer.shouldProcess("com.attapoll.app", "Question A", windowId = 2, nowMillis = 1_050L))
+    }
+
+    @Test
+    fun commandBusRequiresAnExplicitWindowIdentity() {
+        val bus = com.aisurveyagent.core.accessibility.AutoFillCommandBus()
+        assertFalse(bus.dispatch("answer", "com.android.chrome"))
+        assertTrue(bus.dispatch("answer", "com.android.chrome", targetWindowId = 7))
+    }
+
+    @Test
     fun blankEventResetsDebouncerAndNextValidEventPasses() {
         val debouncer = ScreenEventDebouncer()
         assertTrue(debouncer.shouldProcess("com.attapoll.app", "Question A", nowMillis = 1_000L))
