@@ -34,7 +34,9 @@ class Phase47AccessibilityPrivacyTest {
     }
 
     @Test fun knownSurveyPackageRemainsAllowed() {
-        assertTrue(SurveyAppAllowlist().isAllowed("com.attapoll.app"))
+        val allowlist = SurveyAppAllowlist()
+        assertTrue(allowlist.addPopularSurveyPresets() > 0)
+        assertTrue(allowlist.isAllowed("com.attapoll.app"))
     }
 
     @Test fun sensitivePackagesRemainBlocked() {
