@@ -5,6 +5,7 @@ import com.aisurveyagent.core.accessibility.AutoFillExecutionPolicy
 import com.aisurveyagent.core.accessibility.ScreenContextHolder
 import com.aisurveyagent.core.accessibility.ScreenEventDebouncer
 import com.aisurveyagent.core.accessibility.SurveyAppAllowlist
+import com.aisurveyagent.core.overlay.OverlayActionBus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -31,7 +32,7 @@ class Phase48AccessibilityReliabilityTest {
 
     @Test
     fun executionPolicyBlocksEmergencyStopSensitiveAndDisallowedApps() {
-        val policy = AutoFillExecutionPolicy(SurveyAppAllowlist())
+        val policy = AutoFillExecutionPolicy(SurveyAppAllowlist(), OverlayActionBus())
         val command = AutoFillCommand("Approved answer", "com.android.chrome", 7, 10_000L)
         assertFalse(policy.canExecute(command, "com.android.chrome", 7, 10_001L, true))
         assertFalse(policy.canExecute(
@@ -47,7 +48,7 @@ class Phase48AccessibilityReliabilityTest {
     @Test
     fun executionPolicyAllowsOnlyApprovedSurveyTarget() {
         val allowlist = SurveyAppAllowlist()
-        val policy = AutoFillExecutionPolicy(allowlist)
+        val policy = AutoFillExecutionPolicy(allowlist, OverlayActionBus())
         val command = AutoFillCommand("Approved answer", "com.android.chrome", 7, 10_000L)
         assertTrue(policy.canExecute(command, "com.android.chrome", 7, 10_001L, false))
     }
