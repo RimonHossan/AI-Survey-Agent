@@ -29,11 +29,21 @@ class SurveyAccessibilityService : AccessibilityService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var commandCollectionJob: Job? = null
+    private var pauseStateCollectionJob: Job? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         eventDebouncer.reset()
         screenContextHolder.clear()
+        pauseStateCollectionJob?.cancel()
+        pauseStateCollectionJob = serviceScope.launch {
+            overlayActionBus.isPaused.collect { paused ->
+                if (paused) {
+                    screenContextHolder.clear()
+                    eventDebouncer.reset()
+                }
+            }
+        }
         commandCollectionJob?.cancel()
         commandCollectionJob = serviceScope.launch {
             autoFillCommandBus.commands.collect { cmd ->
@@ -54,7 +64,11 @@ class SurveyAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (agentStateManager.state.value == AgentRunState.EMERGENCY_STOPPED) {
+        if (!AccessibilityObservationPolicy.shouldObserve(
+                isPaused = overlayActionBus.isPaused.value,
+                emergencyStopped = agentStateManager.state.value == AgentRunState.EMERGENCY_STOPPED
+            )
+        ) {
             screenContextHolder.clear()
             eventDebouncer.reset()
             return
@@ -205,6 +219,8 @@ class SurveyAccessibilityService : AccessibilityService() {
         eventDebouncer.reset()
         commandCollectionJob?.cancel()
         commandCollectionJob = null
+        pauseStateCollectionJob?.cancel()
+        pauseStateCollectionJob = null
         serviceScope.cancel()
         super.onDestroy()
     }
