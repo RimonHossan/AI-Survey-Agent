@@ -47,6 +47,16 @@ class SurveyAccessibilityService : AccessibilityService() {
         commandCollectionJob?.cancel()
         commandCollectionJob = serviceScope.launch {
             autoFillCommandBus.commands.collect { cmd ->
+                val stoppedBeforeWindowRead =
+                    agentStateManager.state.value == AgentRunState.EMERGENCY_STOPPED
+                if (!AutoFillCommandObservationPolicy.shouldReadActiveWindow(
+                        isPaused = overlayActionBus.isPaused.value,
+                        emergencyStopped = stoppedBeforeWindowRead
+                    )
+                ) return@collect
+
+                // Do not even obtain the active accessibility window for a command
+                // received while Pause or Emergency Stop is active.
                 val root = rootInActiveWindow ?: return@collect
                 val activePackage = root.packageName?.toString().orEmpty()
                 if (!autoFillExecutionPolicy.canExecute(
@@ -57,7 +67,14 @@ class SurveyAccessibilityService : AccessibilityService() {
                         emergencyStopped = agentStateManager.state.value == AgentRunState.EMERGENCY_STOPPED
                     )
                 ) return@collect
-                if (agentStateManager.state.value == AgentRunState.EMERGENCY_STOPPED) return@collect
+
+                // Recheck immediately before touching any target nodes. This keeps
+                // the final action fail-closed if control state changed meanwhile.
+                if (!AutoFillCommandObservationPolicy.shouldReadActiveWindow(
+                        isPaused = overlayActionBus.isPaused.value,
+                        emergencyStopped = agentStateManager.state.value == AgentRunState.EMERGENCY_STOPPED
+                    )
+                ) return@collect
                 performAutoFillOrClick(root, cmd.answerText)
             }
         }
