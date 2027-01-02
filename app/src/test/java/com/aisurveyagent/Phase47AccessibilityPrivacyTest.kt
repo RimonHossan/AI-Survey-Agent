@@ -51,7 +51,7 @@ class Phase47AccessibilityPrivacyTest {
     }
 
     @Test fun autoFillCommandRejectsExpiredOrFutureCommands() {
-        val command = AutoFillCommand("Approved answer", "com.attapoll.app", 10_000L)
+        val command = AutoFillCommand("Approved answer", "com.attapoll.app", 7, 10_000L)
         assertFalse(command.isValidFor("com.attapoll.app", 7, 25_001L))
         assertFalse(command.isValidFor("com.attapoll.app", 7, 9_999L))
     }
