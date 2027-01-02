@@ -1,5 +1,6 @@
 package com.aisurveyagent.core.accessibility
 
+import java.util.concurrent.CopyOnWriteArraySet
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -22,7 +23,7 @@ class SurveyAppAllowlist @Inject constructor() {
         "com.surveyjunkie.app"
     )
 
-    private val customPackages = mutableSetOf<String>()
+    private val customPackages = CopyOnWriteArraySet<String>()
 
     fun isAllowed(packageName: String): Boolean {
         val cleaned = packageName.trim().lowercase()

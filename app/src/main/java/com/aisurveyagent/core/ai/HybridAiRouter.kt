@@ -3,9 +3,9 @@ package com.aisurveyagent.core.ai
 import com.aisurveyagent.core.agent.QuestionType
 import com.aisurveyagent.core.security.SecureStorage
 import com.aisurveyagent.domain.model.UserProfile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
@@ -268,13 +268,7 @@ open class HybridAiRouter @Inject constructor(
                 customInstruction = getCustomInstruction(),
                 safeQuestion = safeQuestion
             )
-            val escapedPrompt = promptText
-                .replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "\\r")
-                .replace("\t", "\\t")
-            val bodyJson = """{"contents":[{"parts":[{"text":"$escapedPrompt"}]}]}"""
+            val bodyJson = buildGeminiRequestBodyJson(promptText)
 
             conn.outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) }
 
@@ -289,6 +283,8 @@ open class HybridAiRouter @Inject constructor(
                     httpStatus = status
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: SocketTimeoutException) {
             CloudCallOutcome(errorCategory = AiErrorCategory.TIMEOUT)
         } catch (e: Exception) {
@@ -365,4 +361,27 @@ open class HybridAiRouter @Inject constructor(
             else -> "Local fallback ready (Configure Gemini API Key for open-ended answers)."
         }
     }
+}
+
+fun buildGeminiRequestBodyJson(promptText: String): String {
+    val sb = StringBuilder(promptText.length + 64)
+    sb.append("{\"contents\":[{\"parts\":[{\"text\":\"")
+    for (ch in promptText) {
+        when (ch) {
+            '\\' -> sb.append("\\\\")
+            '"' -> sb.append("\\\"")
+            '\b' -> sb.append("\\b")
+            '\u000C' -> sb.append("\\f")
+            '\n' -> sb.append("\\n")
+            '\r' -> sb.append("\\r")
+            '\t' -> sb.append("\\t")
+            else -> if (ch.code < 0x20) {
+                sb.append(String.format("\\u%04x", ch.code))
+            } else {
+                sb.append(ch)
+            }
+        }
+    }
+    sb.append("\"}]}]}")
+    return sb.toString()
 }
