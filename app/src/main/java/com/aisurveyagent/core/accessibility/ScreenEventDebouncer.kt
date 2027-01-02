@@ -6,18 +6,20 @@ import javax.inject.Singleton
 @Singleton
 class ScreenEventDebouncer @Inject constructor() {
     private var lastPackage: String = ""
+    private var lastWindowId: Int = -1
     private var lastTextHash: Int = 0
     private var lastAcceptedAtMillis: Long = 0L
 
     fun shouldProcess(
         packageName: String,
         extractedText: String,
+        windowId: Int = 0,
         nowMillis: Long = System.currentTimeMillis(),
         cooldownMillis: Long = 800L
     ): Boolean {
         val cleanedPackage = packageName.trim()
         val cleaned = extractedText.trim()
-        if (cleanedPackage.isBlank() || cleaned.isBlank()) {
+        if (cleanedPackage.isBlank() || cleaned.isBlank() || windowId < 0) {
             reset()
             return false
         }
@@ -25,7 +27,7 @@ class ScreenEventDebouncer @Inject constructor() {
         val textHash = cleaned.hashCode()
         // A package/window transition must not be delayed by the previous app's cooldown.
         if (cleanedPackage != lastPackage || nowMillis < lastAcceptedAtMillis) {
-            accept(cleanedPackage, textHash, nowMillis)
+            accept(cleanedPackage, windowId, textHash, nowMillis)
             return true
         }
         if (textHash == lastTextHash) return false
@@ -35,14 +37,16 @@ class ScreenEventDebouncer @Inject constructor() {
         return true
     }
 
-    private fun accept(packageName: String, textHash: Int, nowMillis: Long) {
+    private fun accept(packageName: String, windowId: Int, textHash: Int, nowMillis: Long) {
         lastPackage = packageName
+        lastWindowId = windowId
         lastTextHash = textHash
         lastAcceptedAtMillis = nowMillis
     }
 
     fun reset() {
         lastPackage = ""
+        lastWindowId = -1
         lastTextHash = 0
         lastAcceptedAtMillis = 0L
     }
