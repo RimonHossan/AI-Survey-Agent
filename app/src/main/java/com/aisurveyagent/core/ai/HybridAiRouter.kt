@@ -395,17 +395,34 @@ open class HybridAiRouter @Inject constructor(
         )
     }
 
+    /**
+     * Local fallback values are still treated as untrusted profile input.
+     * Keep them single-line, PII-redacted, and bounded before returning them
+     * to the assisted-answer pipeline.
+     */
+    private fun safeLocalProfileValue(value: String?): String {
+        val normalized = value.orEmpty()
+            .replace(Regex("[\\u0000-\\u001F\\u007F]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (normalized.isBlank()) return "Not specified"
+        return piiRedactor.redact(normalized)
+            .take(120)
+            .trim()
+            .ifBlank { "Not specified" }
+    }
+
     fun generateLocalFallback(safeQuestion: String, profile: UserProfile?): String {
         val q = safeQuestion.lowercase()
         return when {
             q.contains("occupation") || q.contains("job") || q.contains("work") ->
-                profile?.occupation?.takeIf { it.isNotBlank() } ?: "Not specified"
+                safeLocalProfileValue(profile?.occupation)
             q.contains("age") || q.contains("old") ->
-                profile?.age?.takeIf { it.isNotBlank() } ?: "Not specified"
+                safeLocalProfileValue(profile?.age)
             q.contains("country") || q.contains("live") ->
-                profile?.country?.takeIf { it.isNotBlank() } ?: "Not specified"
+                safeLocalProfileValue(profile?.country)
             q.contains("name") ->
-                profile?.fullName?.takeIf { it.isNotBlank() } ?: "Not specified"
+                safeLocalProfileValue(profile?.fullName)
             else -> "Local fallback ready (Configure Gemini API Key for open-ended answers)."
         }
     }
