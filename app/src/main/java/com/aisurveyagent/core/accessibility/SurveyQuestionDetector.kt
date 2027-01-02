@@ -6,7 +6,8 @@ import javax.inject.Singleton
 
 data class DetectedSurveyQuestion(
     val packageName: String,
-    val questionText: String
+    val questionText: String,
+    val formAnalysis: SurveyFormAnalysis = SurveyFormAnalysis(emptyList(), emptySet(), false)
 )
 
 @Singleton
@@ -14,6 +15,8 @@ class SurveyQuestionDetector @Inject constructor(
     private val attentionCheckDetector: AttentionCheckDetector
 ) {
     constructor() : this(AttentionCheckDetector())
+
+    private val formCompatibilityAnalyzer = SurveyFormCompatibilityAnalyzer()
 
     private val surveyKeywords = listOf(
         "what is your", "how old", "occupation", "country",
@@ -29,6 +32,7 @@ class SurveyQuestionDetector @Inject constructor(
             return null
         }
 
+        val formAnalysis = formCompatibilityAnalyzer.analyze(snapshot.accessibleElements)
         val segments = snapshot.extractedText
             .split("|", "\n")
             .map { attentionCheckDetector.normalize(it) }
@@ -36,7 +40,6 @@ class SurveyQuestionDetector @Inject constructor(
 
         if (segments.isEmpty()) return null
 
-        // Prefer a substantive attention-check instruction over a bare "Attention Check" header
         val detailedTrap = segments.firstOrNull { seg ->
             val lower = seg.lowercase()
             attentionCheckDetector.isAttentionCheck(seg) && lower !in trapHeaderOnly
@@ -44,7 +47,8 @@ class SurveyQuestionDetector @Inject constructor(
         if (detailedTrap != null) {
             return DetectedSurveyQuestion(
                 packageName = snapshot.packageName,
-                questionText = detailedTrap
+                questionText = detailedTrap,
+                formAnalysis = formAnalysis
             )
         }
 
@@ -57,7 +61,8 @@ class SurveyQuestionDetector @Inject constructor(
 
         return DetectedSurveyQuestion(
             packageName = snapshot.packageName,
-            questionText = match
+            questionText = match,
+            formAnalysis = formAnalysis
         )
     }
 }

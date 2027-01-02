@@ -19,7 +19,6 @@ import javax.inject.Inject
 
 @AndroidEntryPoint
 class SurveyAccessibilityService : AccessibilityService() {
-
     @Inject lateinit var screenContextHolder: ScreenContextHolder
     @Inject lateinit var agentStateManager: AgentStateManager
     @Inject lateinit var autoFillCommandBus: AutoFillCommandBus
@@ -48,8 +47,6 @@ class SurveyAccessibilityService : AccessibilityService() {
                         emergencyStopped = agentStateManager.state.value == AgentRunState.EMERGENCY_STOPPED
                     )
                 ) return@collect
-
-                // Recheck immediately before acting; Emergency Stop may have changed while resolving the root.
                 if (agentStateManager.state.value == AgentRunState.EMERGENCY_STOPPED) return@collect
                 performAutoFillOrClick(root, cmd.answerText)
             }
@@ -87,18 +84,16 @@ class SurveyAccessibilityService : AccessibilityService() {
         }
 
         val collected = StringBuilder()
-        collectText(root, collected, maxChars = 400)
+        val elements = mutableListOf<AccessibleSurveyElement>()
+        collectAccessibleContext(root, collected, elements)
         val extracted = collected.toString().trim()
         if (eventDebouncer.shouldProcess(pkg, extracted, windowId = root.windowId)) {
-            screenContextHolder.update(pkg, extracted, root.windowId)
+            screenContextHolder.update(pkg, extracted, root.windowId, elements)
         } else {
             val previous = screenContextHolder.snapshot.value
-            if (previous.packageName != pkg ||
-                previous.windowId != root.windowId ||
+            if (previous.packageName != pkg || previous.windowId != root.windowId ||
                 previous.extractedText != extracted
-            ) {
-                screenContextHolder.clear()
-            }
+            ) screenContextHolder.clear()
         }
     }
 
@@ -110,11 +105,8 @@ class SurveyAccessibilityService : AccessibilityService() {
             }
             if (editableNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return
         }
-
         val matchingOption = findMatchingClickableNode(root, answerText.lowercase())
-        if (matchingOption != null) {
-            matchingOption.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-        }
+        if (matchingOption != null) matchingOption.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
     private fun findEditableNode(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
@@ -132,9 +124,7 @@ class SurveyAccessibilityService : AccessibilityService() {
         val text = node.text?.toString()?.lowercase() ?: ""
         if (text.isNotBlank() && OptionMatcher.isSafeMatch(text, targetLower)) {
             var clickable: AccessibilityNodeInfo? = node
-            while (clickable != null && !clickable.isClickable) {
-                clickable = clickable.parent
-            }
+            while (clickable != null && !clickable.isClickable) clickable = clickable.parent
             if (clickable != null) return clickable
         }
         for (i in 0 until node.childCount) {
@@ -144,15 +134,43 @@ class SurveyAccessibilityService : AccessibilityService() {
         return null
     }
 
-    private fun collectText(node: AccessibilityNodeInfo?, sb: StringBuilder, maxChars: Int) {
-        if (node == null || sb.length >= maxChars) return
-        node.text?.toString()?.takeIf { it.isNotBlank() }?.let {
-            if (sb.isNotEmpty()) sb.append(" | ")
-            sb.append(it)
+    private fun collectAccessibleContext(
+        node: AccessibilityNodeInfo?,
+        text: StringBuilder,
+        elements: MutableList<AccessibleSurveyElement>,
+        depth: Int = 0
+    ) {
+        if (node == null || depth > MAX_ACCESSIBILITY_DEPTH ||
+            text.length >= MAX_SCREEN_TEXT_CHARS || elements.size >= MAX_ACCESSIBILITY_ELEMENTS
+        ) return
+
+        val nodeText = node.text?.toString().orEmpty()
+        if (nodeText.isNotBlank()) {
+            if (text.isNotEmpty()) text.append(" | ")
+            text.append(nodeText.take(MAX_SCREEN_TEXT_CHARS - text.length))
         }
-        for (i in 0 until node.childCount) {
-            if (sb.length >= maxChars) break
-            collectText(node.getChild(i), sb, maxChars)
+        val description = node.contentDescription?.toString().orEmpty()
+        val hint = node.hintText?.toString().orEmpty()
+        val className = node.className?.toString().orEmpty()
+        val resourceId = node.viewIdResourceName.orEmpty()
+        if (nodeText.isNotBlank() || description.isNotBlank() || hint.isNotBlank() ||
+            node.isEditable || node.isCheckable || node.isClickable
+        ) {
+            elements += AccessibleSurveyElement(
+                text = nodeText.take(MAX_ELEMENT_TEXT_CHARS),
+                contentDescription = description.take(MAX_ELEMENT_TEXT_CHARS),
+                hintText = hint.take(MAX_ELEMENT_TEXT_CHARS),
+                className = className.take(MAX_ELEMENT_TEXT_CHARS),
+                viewIdResourceName = resourceId.take(MAX_ELEMENT_TEXT_CHARS),
+                isEditable = node.isEditable,
+                isCheckable = node.isCheckable,
+                isClickable = node.isClickable,
+                isScrollable = node.isScrollable
+            )
+        }
+        for (index in 0 until node.childCount) {
+            if (text.length >= MAX_SCREEN_TEXT_CHARS || elements.size >= MAX_ACCESSIBILITY_ELEMENTS) break
+            collectAccessibleContext(node.getChild(index), text, elements, depth + 1)
         }
     }
 
@@ -168,5 +186,12 @@ class SurveyAccessibilityService : AccessibilityService() {
         commandCollectionJob = null
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private companion object {
+        const val MAX_ACCESSIBILITY_DEPTH = 10
+        const val MAX_ACCESSIBILITY_ELEMENTS = 100
+        const val MAX_SCREEN_TEXT_CHARS = 400
+        const val MAX_ELEMENT_TEXT_CHARS = 160
     }
 }
