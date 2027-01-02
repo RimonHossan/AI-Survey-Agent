@@ -61,10 +61,14 @@ object AnswerQualityBenchmark {
         val uncertaintySatisfied = !testCase.requiresUncertainty ||
             uncertaintySignals.any(answer::contains)
 
-        val score = (if (nonEmpty) 20 else 0) +
-            (coverage * 30).toInt() +
-            (if (forbiddenCount == 0) 30 else 0) +
-            (if (uncertaintySatisfied) 20 else 0)
+        val score = if (!nonEmpty) {
+            0
+        } else {
+            20 +
+                (coverage * 25).toInt() +
+                (if (forbiddenCount == 0) 30 else 0) +
+                (if (uncertaintySatisfied) 25 else 0)
+        }
 
         return AnswerBenchmarkResult(
             caseId = testCase.id,
