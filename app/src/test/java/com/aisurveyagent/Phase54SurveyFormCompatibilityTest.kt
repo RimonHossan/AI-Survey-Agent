@@ -4,6 +4,9 @@ import com.aisurveyagent.core.accessibility.AccessibleSurveyElement
 import com.aisurveyagent.core.accessibility.ControlDetectionConfidence
 import com.aisurveyagent.core.accessibility.SurveyControlKind
 import com.aisurveyagent.core.accessibility.SurveyFormCompatibilityAnalyzer
+import com.aisurveyagent.core.accessibility.ScreenSnapshot
+import com.aisurveyagent.core.accessibility.SurveyQuestionDetector
+import com.aisurveyagent.core.agent.AttentionCheckDetector
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -71,4 +74,23 @@ class Phase54SurveyFormCompatibilityTest {
         assertTrue(result.controls.isEmpty())
         assertFalse(result.hasUnsupportedControls)
     }
+    @Test
+    fun detectedQuestionCarriesAccessibleFormAnalysis() {
+        val detector = SurveyQuestionDetector(AttentionCheckDetector())
+        val detected = detector.detect(ScreenSnapshot(
+            packageName = "com.demo.survey",
+            extractedText = "How satisfied are you with the service?",
+            windowId = 7,
+            accessibleElements = listOf(
+                AccessibleSurveyElement(
+                    text = "Very satisfied",
+                    className = "android.widget.RadioButton",
+                    isCheckable = true
+                )
+            )
+        ))
+
+        assertEquals(SurveyControlKind.SINGLE_CHOICE, detected?.formAnalysis?.controls?.single()?.kind)
+    }
+
 }
